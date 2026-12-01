@@ -1,0 +1,41 @@
+# config/kb_server.yaml — 仅 kb-server & kb_ingest 消费
+# 1. 本地存储与文件目录（对应 kb-server 独占 auth.db 与文档目录）
+storage:
+  auth_db_path: "/app/data/server/auth.db"
+  raw_docs_dir: "/app/data/raw_docs"
+  jieba_dict_path: "/app/config/jieba_dict.txt"
+
+# 2. Qdrant 向量库连接与命名（.env 环境变量可覆盖）
+qdrant:
+  url: "http://qdrant:6333"
+  api_key: ""
+  alias: "kb_active"
+  initial_collection: "kb_active_v1"
+
+# 3. Infinity 向量与重排推理服务连接
+infinity:
+  url: "http://infinity-models:7997"
+
+# 4. MCP 服务与工具命名（多套独立实例接入同一外部客户端时防重名冲突）
+mcp:
+  server_name: "local-kb"
+  search_tool_name: "search_kb"
+  tool_description: "在本地知识库中检索权威资料片段并返回出处页码。"
+
+# 5. 向量模型检索提示词前缀（仅搜索提问转向量时拼接，入库不加；内置通用默认值，普通用户无需修改）
+embed_query_instruction: "Instruct: Given a user question, retrieve relevant passages from the knowledge base.\nQuery: "
+
+# 6. 文档主题分类与入库打标规则（仅在 kb_ingest 入库切片时生效）
+taxonomy:
+  default_category: "综合资料"
+  categories:
+    - name: "核心规范"
+      keywords: ["标准", "规范", "指南"]
+    - name: "常见问题"
+      keywords: ["排查", "故障", "问答"]
+  # [可选] 一期自定义字段入库关键字打标（扫描父切片全文写入 Qdrant Payload 并自动建 KEYWORD 索引；不需要留空 []）
+  custom_taggers: []
+
+# 7. /admin 管理后台专属文案
+admin_ui:
+  search_placeholder: "输入测试问题验证混合检索与重排效果..."

@@ -1,0 +1,39 @@
+# docs/feat-general-kb-v2/example_cooking/kb_server.yaml — 私房菜谱服务端示例配置
+storage:
+  auth_db_path: "/app/data/server/auth.db"
+  raw_docs_dir: "/app/data/raw_docs"
+  jieba_dict_path: "/app/config/jieba_dict.txt"
+
+qdrant:
+  url: "http://qdrant:6333"
+  api_key: ""
+  alias: "cooking_kb"
+  initial_collection: "cooking_kb_v1"
+
+infinity:
+  url: "http://infinity-models:7997"
+
+mcp:
+  server_name: "cooking-kb"
+  search_tool_name: "search_cooking_kb"
+  tool_description: "在本地私房菜谱与烹饪工艺知识库中检索菜谱步骤、配料比例与火候技巧。"
+
+embed_query_instruction: "Instruct: Given a cooking or recipe question, retrieve relevant passages from the recipe knowledge base.\nQuery: "
+
+taxonomy:
+  default_category: "综合菜谱"
+  categories:
+    - name: "热菜"
+      keywords: ["爆炒", "红烧", "焖煮", "干煸", "清蒸", "炒锅"]
+    - name: "凉菜"
+      keywords: ["凉拌", "腌制", "蒜泥", "红油", "拍黄瓜"]
+    - name: "汤羹"
+      keywords: ["煲汤", "炖汤", "高汤", "老火汤", "羹"]
+    - name: "烘焙"
+      keywords: ["烤箱", "戚风", "发酵", "黄油", "低筋面粉", "打发"]
+    - name: "酱料"
+      keywords: ["蘸料", "底料", "卤水", "糖醋汁", "鱼香汁"]
+  custom_taggers: []
+
+admin_ui:
+  search_placeholder: "例如：宫保鸡丁怎么调糖醋荔枝口酱汁？"

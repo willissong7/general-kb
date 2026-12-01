@@ -1,0 +1,56 @@
+# docs/feat-general-kb-v2/example_cooking/kb_agent.yaml — 私房菜谱智能体示例配置
+storage:
+  agent_db_path: "/app/data/agent_chat.db"
+
+upstream:
+  llm_base_url: "http://llm-server:8080/v1"
+  mcp_server_url: "http://kb-server:8000/mcp/sse"
+
+profile_schema:
+  enabled: true
+  title: "厨房偏好档案"
+  stale_days: 0
+  fields:
+    - key: "dietary_restrictions"
+      label: "忌口/过敏食材"
+      type: "text"
+      placeholder: "例如：不吃香菜、海鲜过敏"
+    - key: "spice_level"
+      label: "辣度偏好"
+      type: "select"
+      options: ["完全不辣", "微辣", "中辣", "重辣"]
+    - key: "appliances"
+      label: "常用厨具"
+      type: "text"
+      placeholder: "例如：铁锅、空气炸锅、烤箱、高压锅"
+    - key: "notes"
+      label: "口味与人数备注"
+      type: "textarea"
+      placeholder: "例如：家里 3 口人，偏清淡少油"
+
+prompts:
+  role_instruction: "你是一位经验丰富的专业中餐与烘焙主厨顾问，严格依据本地菜谱与烹饪工艺知识库提供精准的备料比例、火候控制与步骤指导。"
+  style_instruction: "按【主辅料配比】→【关键步骤】→【火候与避坑提示】分点呈现，清晰实用。"
+  rewrite_domain_hint: "将用户的家常问法改写为适合菜谱与烹饪工艺检索的规范菜名、技法与调料检索词。"
+
+intent:
+  chitchat_patterns:
+    - "^(你好|您好|嗨|hi|hello|谢谢|再见|你是谁|你能做什么)[！!。.~～\\s]*$"
+
+guardrails:
+  red_flag_rules: []
+  output_warning_rules: []
+
+chat_ui:
+  welcome_title: "今天想做什么拿手好菜？"
+  welcome_subtitle: "优先检索本地私房菜谱与烹饪工艺笔记，结合您的厨房偏好给出精准配比与火候指南。"
+  input_placeholder: "输入菜名、食材或烹饪问题...（Enter 发送，Shift+Enter 换行）"
+  preset_cards:
+    - title: "经典川菜火候"
+      prompt: "宫保鸡丁的浆肉比例和荔枝口碗汁怎么调？"
+    - title: "烘焙戚风避坑"
+      prompt: "8寸戚风蛋糕烤完回缩塌腰，蛋白打发和炉温怎么控制？"
+    - title: "老火靓汤技巧"
+      prompt: "排骨玉米汤怎么焯水和控制火候才能汤清味浓？"
+    - title: "万能凉拌红油"
+      prompt: "家常凉拌菜的复合红油辣椒怎么泼才香而不糊？"

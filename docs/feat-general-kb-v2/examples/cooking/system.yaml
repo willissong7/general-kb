@@ -1,0 +1,5 @@
+# docs/feat-general-kb-v2/example_cooking/system.yaml — 私房菜谱示例公共名片
+id: "cooking"
+name: "私房菜谱与烹饪助手"
+subtitle: "本地家庭料理与烘焙工艺知识库"
+disclaimer: "菜谱与火候参数基于本地料理文档生成，烹饪时请注意用火用电安全及食材过敏风险。"
