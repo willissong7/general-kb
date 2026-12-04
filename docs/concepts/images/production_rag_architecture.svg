@@ -427,10 +427,10 @@
       <rect width="212" height="106" rx="7" fill="#1e293b" stroke="#f43f5e" stroke-width="1.2"/>
       <rect width="212" height="22" rx="7" fill="#be123c" fill-opacity="0.30"/>
       <text x="8" y="14.5" font-size="10" font-weight="800" fill="#ffe4e6">⚡ 分布式缓存</text>
-      <text x="204" y="14.5" font-size="10" font-weight="600" fill="#fda4af" text-anchor="end">如 Redis</text>
+      <text x="204" y="14.5" font-size="8.5" font-weight="600" fill="#fda4af" text-anchor="end">Redis / RediSearch</text>
       <rect x="8" y="29" width="94" height="44" rx="4" fill="#0f172a" stroke="#334155"/>
-      <text x="55" y="47.9" font-size="10" font-weight="700" fill="#f8fafc" text-anchor="middle">热点缓存</text>
-      <text x="55" y="61" font-size="9" font-weight="600" fill="#fb7185" text-anchor="middle">热会话 / 语义</text>
+      <text x="55" y="47.9" font-size="9.5" font-weight="700" fill="#f8fafc" text-anchor="middle">热会话 / 语义</text>
+      <text x="55" y="61" font-size="8.4" font-weight="600" fill="#fb7185" text-anchor="middle">RediSearch VSS</text>
       <rect x="110" y="29" width="94" height="44" rx="4" fill="#0f172a" stroke="#334155"/>
       <text x="157" y="47.9" font-size="10" font-weight="700" fill="#f8fafc" text-anchor="middle">令牌桶限流</text>
       <text x="157" y="61" font-size="9" font-weight="600" fill="#fbbf24" text-anchor="middle">RPM / TPM</text>
