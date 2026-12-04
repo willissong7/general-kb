@@ -10,7 +10,7 @@
 | :---: | :--- | :--- | :---: |
 | 1 | [向量化前的文档切分：核心问题与工程解法 (`document_chunking.md`)](./document_chunking.md) | 切分粒度、父子分块、上下文断裂、中文边界、重叠度陷阱、表格保护、语义切分避坑、幂等去重与排障 | 2026-12-01 |
 | 2 | [生产环境 LLM 网关架构与职责边界 (`llm_gateway_architecture.md`)](./llm_gateway_architecture.md) | 生产为何需要 AI Gateway、平台侧 vs 接入方归属、P0/P1 常用功能清单与无状态边界红线、开源选型与 `general-kb` 接入规范 | 2026-12-02 |
-| 3 | [企业生产级 RAG 知识库全生态全景解析（概念版） (`production_rag_ecosystem.md`)](./production_rag_ecosystem.md) | 5 大企业平台职责边界、生产全生态组件归位、本地 5 容器演进对照表、概念版全景 SVG 架构图与大厂 3 大反模式 | 2026-12-03 |
+| 3 | [企业生产级 RAG 与智能体全生态全景解析（概念演进版） (`production_rag_ecosystem.md`)](./production_rag_ecosystem.md) | 5 大架构域职责边界（含双轨智能体编排、MaaS 运营控制台 Dashboard、基础设施归底）、技术选型中立参考架构图、本地 `general-kb` 对照表与 3 条核心铁律 | 2026-12-04 |
 
 ---
 
