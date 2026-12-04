@@ -2,7 +2,9 @@
 
 本目录按**版本/分支目录**管理各里程碑文档，每个版本目录内部采用统一规范（`product/`、`architecture/`、`guides/`），遵循项目根目录 [AGENTS.md](../AGENTS.md) 与 [目录架构规范 (`ARCHITECTURE.md`)](./ARCHITECTURE.md)。
 
-> **快捷入口**：直接查看当前最新系统架构图与全部设计文档索引 → **[当前系统设计总览 (`CURRENT_SYSTEM.md`)](./CURRENT_SYSTEM.md)**
+> **快捷入口**：
+> - 查看当前最新系统架构图与全部设计文档索引 → **[当前系统设计总览 (`CURRENT_SYSTEM.md`)](./CURRENT_SYSTEM.md)**
+> - 查阅知识库底层技术原理与周边科普笔记 → **[技术原理与科普 (`concepts/README.md`)](./concepts/README.md)**
 
 ---
 

@@ -32,6 +32,7 @@
 | 产品需求、UI 规范 | `docs/<version>/product/` | `requirements.md`、`ui_design.md` |
 | 系统架构设计及架构图资产 | `docs/<version>/architecture/` 与 `images/` | `system_design.md`、`design.md`、`tasks.md` 及全景架构图 SVG |
 | 部署与使用指南 | `docs/<version>/guides/` | `deployment.md`、`user_guide.md` |
+| 知识库技术原理与周边科普 | `docs/concepts/` | 按专题存放 `snake_case.md` 原理解析文档，由 `docs/concepts/README.md` 统一索引 |
 | 本地离线模型权重 | `data/models/{embedding\|reranking\|llm}/{厂商}/{模型名}` | 一级按能力大类，二级按厂商，严禁混放或嵌套 `models/models/` |
 | SQLite 数据库文件 | `data/server/auth.db`、`data/agent/agent_chat.db` | 按容器独占分治，严禁跨容器直连 |
 
