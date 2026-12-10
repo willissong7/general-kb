@@ -1,4 +1,4 @@
-# Parenting-KB 项目目录架构与文件放置规范
+# General-KB 项目目录架构与文件放置规范
 
 > 本文件作为每次会话启动必读的目录结构约束，所有新增、移动或重构文件操作必须严格遵守以下规则。
 
@@ -34,7 +34,7 @@
 | 部署与使用指南 | `docs/<version>/guides/` | `deployment.md`、`user_guide.md` |
 | 知识库技术原理与周边科普 | `docs/concepts/` | 按专题存放 `snake_case.md` 原理解析文档，由 `docs/concepts/README.md` 统一索引 |
 | 本地离线模型权重 | `data/models/{embedding\|reranking\|llm}/{厂商}/{模型名}` | 一级按能力大类，二级按厂商，严禁混放或嵌套 `models/models/` |
-| SQLite 数据库文件 | `data/server/auth.db`、`data/agent/agent_chat.db` | 按容器独占分治，严禁跨容器直连 |
+| SQLite 数据库文件 | `data/server/auth.db`、`data/server/app_config.db`、`data/agent/agent_chat.db` | 按容器独占分治（认证 / 热配置 / 对话档案），严禁跨容器直连 |
 
 ---
 
@@ -44,7 +44,7 @@
 - **测试文件**：`test_<domain>.py`（如 `test_agent.py`、`test_retrieval.py`）
 - **文档文件**：小写 `snake_case.md`（规范文件 `README.md`、`AGENTS.md`、`ARCHITECTURE.md` 除外）
 - **脚本文件**：小写 `snake_case.{py,ps1,bat,sh}`
-- **Docker 服务与容器**：服务名 `kebab-case`（如 `kb-server`），容器名 `snake_case`（如 `parenting_kb_server`）
+- **Docker 服务与容器**：服务名 `kebab-case`（如 `kb-server`），容器名 `snake_case`（如 `general_kb_server`）
 
 ---
 

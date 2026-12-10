@@ -38,9 +38,9 @@
 
 ![[scripts/linux/deploy_linux.md]]
 
-### 2.3 配置管理演进：Web 热配置（v2.1 推荐）与冷启动 YAML
+### 2.3 配置管理演进：Web 热配置（推荐）与冷启动 YAML
 
-- **v2.1 推荐方式（免改文件、免重启）**：首次启动后，`kb-server` 会自动将 `config/*.yaml` 与 `config/jieba_dict.txt` 导入 **`data/server/app_config.db`** 作为初始版本 `v1`。此后所有品牌文案、系统 Icon、公用 LLM 地址、SearXNG 联网与白名单、提示词、安全护栏、`jieba` 词典、检索参数均在 **`http://localhost:8088/admin` → 系统热配置** 中可视化修改，**实时热生效、支持 20 版一键回滚**。
+- **Web 热配置（推荐 · 免改文件、免重启）**：首次启动后，`kb-server` 会自动将 `config/*.yaml` 与 `config/jieba_dict.txt` 导入 **`data/server/app_config.db`** 作为初始版本 `v1`。此后所有品牌文案、系统 Icon、公用 LLM 地址、SearXNG 联网与白名单、提示词、安全护栏、`jieba` 词典、检索参数均在 **`http://localhost:8088/admin` → 系统热配置** 中可视化修改，**实时热生效、支持 20 版一键回滚**。
 - **静态基础设施配置（`.env`）**：仅 Qdrant/Infinity 地址、Embedding/Reranker 模型路径与维度、容器端口等极少数底层参数保留在 `.env` 中（修改后需重启对应容器）。
 - **首次冷启动种子模板（`config/`）**：仅在 `app_config.db` 尚不存在时自动导入一次；详见 [config/README.md](../../../config/README.md)。
 

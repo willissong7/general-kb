@@ -55,6 +55,6 @@
 - [文档中心总目录 (`docs/README.md`)](./docs/README.md)
 - [产品使用与多端 MCP 接入指南 (`user_guide.md`)](./docs/feat-general-kb-v2/guides/user_guide.md)
 - [跨平台部署、模型选型与排障指南 (`deployment.md`)](./docs/feat-general-kb-v2/guides/deployment.md)
-- [v2.1 管理台热配置与双源检索设计 (`feat-admin-hot-config`)](./docs/feat-admin-hot-config/architecture/design.md)
+- [管理台热配置与双源检索设计 (`feat-admin-hot-config`)](./docs/feat-admin-hot-config/architecture/design.md)
 - [v2.0 通用知识库系统架构设计 (`system_design.md`)](./docs/feat-general-kb-v2/architecture/system_design.md)
 - [企业级生产 RAG 与概念知识库 (`docs/concepts/`)](./docs/concepts/README.md)

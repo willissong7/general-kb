@@ -1066,6 +1066,57 @@
                 </template>
               </div>
 
+              <!-- 自定义元数据标签器 (custom_taggers，如月龄 age_stage) -->
+              <div class="space-y-3 pt-3 border-t border-slate-100">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <span class="font-bold text-slate-700">自定义元数据标签器（多维可多选 · 联动用户档案过滤）</span>
+                    <p class="text-[11px] text-slate-400 mt-0.5">入库时按正则自动给切片打上自定义元数据字段（如育儿场景的 <code class="font-mono">age_stage</code> 月龄），并自动建 Qdrant 索引。</p>
+                  </div>
+                  <button @click="addCustomTagger()"
+                          class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium shrink-0">+ 添加标签字段</button>
+                </div>
+
+                <div x-show="!customTaggersUi.length" class="text-[11px] text-slate-400 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-3 text-center">
+                  当前未配置自定义标签器（如需按月龄 / 适用版本 / 部门等维度过滤，点击右上角「+ 添加标签字段」）
+                </div>
+
+                <template x-for="(tagger, tIdx) in customTaggersUi" :key="tIdx">
+                  <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2.5">
+                    <div class="grid grid-cols-12 gap-2 items-center">
+                      <div class="col-span-5">
+                        <label class="block text-[11px] text-slate-500 mb-0.5">元数据字段名 (field)</label>
+                        <input type="text" x-model="tagger.field" @input="syncCustomTaggersFromUi()" placeholder="如 age_stage" class="field-input font-mono" />
+                      </div>
+                      <div class="col-span-5">
+                        <label class="block text-[11px] text-slate-500 mb-0.5">未命中默认值 (default_value)</label>
+                        <input type="text" x-model="tagger.default_value" @input="syncCustomTaggersFromUi()" placeholder="如 通用" class="field-input" />
+                      </div>
+                      <div class="col-span-2 flex items-end justify-end gap-1.5 pt-4">
+                        <button @click="addTaggerPatternRow(tIdx)" class="px-2 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-medium">+ 规则</button>
+                        <button @click="removeCustomTagger(tIdx)" class="px-2 py-1 rounded-lg bg-white hover:bg-red-50 text-red-600 border border-red-200 text-[11px] font-bold">删</button>
+                      </div>
+                    </div>
+
+                    <div class="space-y-1.5 pl-2 border-l-2 border-indigo-200">
+                      <template x-for="(row, rIdx) in tagger.rows" :key="rIdx">
+                        <div class="grid grid-cols-12 gap-2 items-center">
+                          <input type="text" x-model="row.label" @input="syncCustomTaggersFromUi()" placeholder="标签名（如 0-3月）" class="field-input col-span-3 bg-white" />
+                          <input type="text" x-model="row.pattern" @input="syncCustomTaggersFromUi()" placeholder="正则表达式（如 (新生儿|满月|[123]个月)）" class="field-input font-mono col-span-8 bg-white" />
+                          <button @click="removeTaggerPatternRow(tIdx, rIdx)" class="col-span-1 text-red-500 hover:text-red-700 font-bold text-center">&times;</button>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+
+                <div x-show="customTaggersUi.length" class="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-3 space-y-1.5">
+                  <label class="block text-[11px] font-semibold text-indigo-800">实时试打标沙箱（验证正则提取效果）</label>
+                  <input type="text" x-model="taggerTestSample" placeholder="输入一段示例文本，如：8个月宝宝刚开始添加辅食需要注意什么？" class="field-input bg-white" />
+                  <div x-show="taggerTestSample.trim()" class="text-[11px] font-mono text-indigo-900 pt-0.5" x-text="evaluateTaggerTest()"></div>
+                </div>
+              </div>
+
               <div>
                 <label class="block text-slate-700 font-bold mb-1">行业补充分词词典（jieba，每行格式：词条 词频 词性，保存即热重载）</label>
                 <textarea rows="5" x-model="configJiebaText" @input="configDirty=true" placeholder="对乙酰氨基酚 1000 n&#10;布洛芬 1000 n" class="field-input font-mono"></textarea>
@@ -1211,6 +1262,8 @@
         configForm: null,
         configJiebaText: '',
         webDomainsText: '',
+        customTaggersUi: [],
+        taggerTestSample: '',
         infraReadonly: {},
         configDirty: false,
         configSaving: false,
@@ -1389,10 +1442,75 @@
             this.configForm = data.config;
             this.configJiebaText = data.jieba_dict_text || '';
             this.webDomainsText = (data.config?.web_search?.allowed_domains || []).join('\n');
+            this.loadCustomTaggersUi(data.config?.taxonomy?.custom_taggers || []);
             this.infraReadonly = data.infra_readonly || {};
             this.configDirty = false;
             this.configError = '';
           }
+        },
+        loadCustomTaggersUi(taggers) {
+          this.customTaggersUi = (taggers || []).map(t => ({
+            field: t.field || '',
+            default_value: t.default_value || '通用',
+            rows: Object.entries(t.patterns || {}).map(([label, pattern]) => ({ label, pattern }))
+          }));
+        },
+        syncCustomTaggersFromUi() {
+          if (!this.configForm) return;
+          this.configForm.taxonomy.custom_taggers = this.customTaggersUi
+            .filter(t => (t.field || '').trim())
+            .map(t => {
+              const patterns = {};
+              for (const r of (t.rows || [])) {
+                const k = (r.label || '').trim();
+                const v = (r.pattern || '').trim();
+                if (k && v) patterns[k] = v;
+              }
+              return {
+                field: t.field.trim(),
+                default_value: (t.default_value || '通用').trim() || '通用',
+                patterns
+              };
+            });
+          this.configDirty = true;
+        },
+        addCustomTagger() {
+          this.customTaggersUi.push({ field: '', default_value: '通用', rows: [{ label: '', pattern: '' }] });
+          this.configDirty = true;
+        },
+        removeCustomTagger(idx) {
+          this.customTaggersUi.splice(idx, 1);
+          this.syncCustomTaggersFromUi();
+        },
+        addTaggerPatternRow(tIdx) {
+          this.customTaggersUi[tIdx].rows.push({ label: '', pattern: '' });
+          this.configDirty = true;
+        },
+        removeTaggerPatternRow(tIdx, rIdx) {
+          this.customTaggersUi[tIdx].rows.splice(rIdx, 1);
+          this.syncCustomTaggersFromUi();
+        },
+        evaluateTaggerTest() {
+          const text = this.taggerTestSample.trim();
+          if (!text || !this.customTaggersUi.length) return '';
+          const parts = [];
+          for (const t of this.customTaggersUi) {
+            const field = (t.field || '').trim() || '(未命名字段)';
+            const matched = [];
+            for (const r of (t.rows || [])) {
+              const label = (r.label || '').trim();
+              const pat = (r.pattern || '').trim();
+              if (!label || !pat) continue;
+              try {
+                if (new RegExp(pat).test(text)) matched.push(label);
+              } catch {
+                matched.push(`❌非法正则[${label}]`);
+              }
+            }
+            const vals = matched.length ? matched : [(t.default_value || '通用').trim() || '通用'];
+            parts.push(`${field}: [${vals.join(', ')}]`);
+          }
+          return parts.join('  |  ');
         },
         async fetchConfigPresets() {
           const res = await fetch('/api/admin/config/presets');
@@ -1406,6 +1524,7 @@
         },
         async saveConfig() {
           if (!this.configForm) return;
+          this.syncCustomTaggersFromUi();
           this.configError = '';
           this.configSaving = true;
           try {
@@ -1427,6 +1546,7 @@
             this.configMeta.version = data.version;
             this.configMeta.updated_at = data.updated_at;
             this.configForm = data.config;
+            this.loadCustomTaggersUi(data.config?.taxonomy?.custom_taggers || []);
             this.configDirty = false;
             await this.fetchUiConfig();
             if (data.requires_reindex) {

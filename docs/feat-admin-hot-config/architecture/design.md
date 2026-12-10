@@ -1,6 +1,6 @@
 # 详细架构设计：可视化热配置、`/admin` 浅色重构与双源并行检索
 
-> **版本里程碑**：`feat-admin-hot-config`（v2.1）  
+> **特性目录**：`feat-admin-hot-config`  
 > **文档状态**：设计评审中（确认后按 [tasks.md](./tasks.md) 分阶段实施）  
 > **关联文档**：[需求规格说明书 (`requirements.md`)](../product/requirements.md) · [任务拆分清单 (`tasks.md`)](./tasks.md)
 
@@ -8,7 +8,7 @@
 
 ## 一、总体架构变更概览
 
-本次 v2.1 演进在严格保全 **4 容器极简拓扑**（`qdrant` + `infinity-models` + `kb-server` + `kb-agent`，配合独立外部公用 `local-llm-service`）的前提下，围绕三条主线展开：
+本次演进在严格保全 **4 容器极简拓扑**（`qdrant` + `infinity-models` + `kb-server` + `kb-agent`，配合独立外部公用 `local-llm-service`）的前提下，围绕三条主线展开：
 1. **配置体系精简与双端热同步**：5 文件精简为 1 份极简 `.env` + `kb-server` 独立配置库 `app_config.db` + `kb-agent` 推拉双保险热同步。
 2. **`/admin` 浅色系现代控制台重构**：全量迁移为浅色视觉 Token，新增 7 分组可视化「⚙️ 系统配置」页。
 3. **本地 + 外部权威网站双源并行检索（Parallel Sub-Agent）**：在 `kb-agent` LangGraph 中引入可插拔双源并行子检索分支，支持权威站点白名单、超时熔断与双源出处溯源。
