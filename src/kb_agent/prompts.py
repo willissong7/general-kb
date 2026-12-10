@@ -134,10 +134,11 @@ def build_system_prompt(
     is_emergency: bool = False,
     red_flags: Optional[list[str]] = None,
     evidence_text: str = "",
+    web_evidence_text: str = "",
     is_chitchat: bool = False,
     agent_config: Optional[AgentConfig] = None,
 ) -> str:
-    """Assemble runtime system prompt combining AgentConfig prompts with generic evidence skeleton."""
+    """Assemble runtime system prompt combining AgentConfig prompts with dual-source evidence."""
     cfg = agent_config or get_agent_config()
     parts: list[str] = []
     if fast_mode:
@@ -164,9 +165,26 @@ def build_system_prompt(
             "请在回答最前面用醒目条理给出风险提示与专业处置建议，切勿轻描淡写。"
         )
 
+    has_local = bool(evidence_text.strip())
+    has_web = bool(web_evidence_text.strip())
+
     if is_chitchat:
         parts.append("\n【当前意图】：日常寒暄或使用咨询，请亲切简洁地回复，并引导用户提出具体问题。")
-    elif low_confidence or not evidence_text.strip():
+    elif has_local and has_web:
+        parts.append(
+            "\n【双源融合规范】：你同时收到了本地权威知识库证据（角标 `[L1]`、`[L2]`）与外部权威网站补充证据（角标 `[W1]`、`[W2]`）。\n"
+            "1. 引用对应依据时必须在句末标注准确角标（本地用 `[L1]`，网络用 `[W1]`），让用户清晰分辨出处。\n"
+            "2. 若网络信息与本地权威知识库存在冲突，优先采信本地知识库并如实向用户说明差异。\n\n"
+            f"【本地知识库证据】：\n{evidence_text}\n\n"
+            f"【权威网络补充证据】：\n{web_evidence_text}"
+        )
+    elif has_web and not has_local:
+        parts.append(
+            "\n【外部权威网络补充】：本地知识库暂未命中直接依据，以下为经白名单过滤后的权威网络资料。"
+            "请在回答开头温和说明“本地知识库暂未收录直接依据，以下内容整理自外部权威网站”，并在句末使用 `[W1]`、`[W2]` 标注出处：\n"
+            f"{web_evidence_text}"
+        )
+    elif low_confidence or not has_local:
         parts.append(
             "\n【系统强约束 — 低置信度拒答】：本地知识库经检索未命中高置信度直接依据。"
             "你必须如实说明“本地知识库暂未收录该问题的直接依据”，严禁凭空编造具体数据或强行拼凑结论。"

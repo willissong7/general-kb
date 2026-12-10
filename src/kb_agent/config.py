@@ -25,10 +25,24 @@ class AgentSettings(BaseSettings):
     @classmethod
     def from_agent_config(cls, agent_cfg: AgentConfig) -> "AgentSettings":
         """Build AgentSettings merged with AgentConfig (env/.env > YAML > defaults)."""
+        env_settings = cls()
+        env_fields = env_settings.model_fields_set
         return cls(
-            llm_base_url=agent_cfg.upstream.llm_base_url,
-            mcp_server_url=agent_cfg.upstream.mcp_server_url,
-            agent_db_path=Path(agent_cfg.storage.agent_db_path),
+            llm_base_url=(
+                env_settings.llm_base_url
+                if "llm_base_url" in env_fields
+                else agent_cfg.upstream.llm_base_url
+            ),
+            mcp_server_url=(
+                env_settings.mcp_server_url
+                if "mcp_server_url" in env_fields
+                else agent_cfg.upstream.mcp_server_url
+            ),
+            agent_db_path=(
+                env_settings.agent_db_path
+                if "agent_db_path" in env_fields
+                else Path(agent_cfg.storage.agent_db_path)
+            ),
         )
 
 

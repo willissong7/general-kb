@@ -8,7 +8,17 @@
 
 ---
 
-## 1. 当前演进版本：`feat-general-kb-v2`（v2.0 通用知识库底座）
+## 1. 规划中演进版本：`feat-admin-hot-config`（v2.1 可视化热配置、浅色管理台与双源联网检索）
+
+- **产品与需求 (`product/`)**：
+  - [需求规格说明书 (`requirements.md`)](./feat-admin-hot-config/product/requirements.md) — 配置体系精简与 `/admin` 热配置、`/admin` 浅色系重构、本地知识库 + 外部权威专业网站双源并行检索需求
+- **系统架构 (`architecture/`)**：
+  - [详细架构设计 (`design.md`)](./feat-admin-hot-config/architecture/design.md) — 极简 `.env` + SQLite 配置库 + 双端热同步、`/admin` 浅色视觉 Token、LangGraph 双源并行检索 Sub-Agent 与白名单熔断设计
+  - [实施任务清单 (`tasks.md`)](./feat-admin-hot-config/architecture/tasks.md) — Stage 1 ~ Stage 5 全量任务拆分与验收清单
+
+---
+
+## 2. 当前运行版本：`feat-general-kb-v2`（v2.0 通用知识库底座）
 
 - **产品与界面 (`product/`)**：
   - [需求规格说明书 (`requirements.md`)](./feat-general-kb-v2/product/requirements.md) — 通用化、单实例单领域与按组件配置需求
@@ -26,7 +36,7 @@
 
 ---
 
-## 2. 历史基线版本：`parenting-kb-v1`（v1.0.0 育儿专用版归档）
+## 3. 历史基线版本：`parenting-kb-v1`（v1.0.0 育儿专用版归档）
 
 - **产品与界面 (`product/`)**：
   - [需求规格说明书 (`requirements.md`)](./parenting-kb-v1/product/requirements.md)

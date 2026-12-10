@@ -1,18 +1,23 @@
-# Parenting Knowledge Base (本地育儿知识库与智能问诊助手)
+# General KB (本地通用智能知识库与双源循证问答系统)
 
-基于 **Qdrant** + **LlamaIndex** + **Infinity GPU** + **`llama.cpp` (`Qwen3-8B-Q4_K_M`)** + **LangGraph** + **FastMCP** 构建的全本地化家庭育儿知识库与多用户 AI 问诊系统。全栈采用 **5 容器 Docker Compose** 编排，100% 本地运行、零云端数据外泄，提供：
+基于 **Qdrant** + **LlamaIndex** + **Infinity GPU** + **LangGraph** + **FastMCP** 构建的全本地化通用知识库与多用户 AI 问答系统，支持对接外部公用 **LLM 服务**（如本地 `llama.cpp` / vLLM / 云端 OpenAI 兼容接口）与 **SearXNG 元搜索引擎**。核心采用 **4 容器 Docker Compose** 编排（可按需搭配独立公用 LLM / SearXNG 容器），提供：
 
-- **育儿智能问答台 (`/chat`, `:8090`)**：参考 ChatGPT / Gemini / DeepSeek 的现代浅色对话体验（支持家庭多账号登录、首次强制改密、独立历史会话与独立宝宝档案隔离、显式 7 节点循证 RAG、可点击原文引用溯源、儿科急症与用药安全警示、深度思考切换、停止生成与 Markdown 导出）
-- **知识库与账号管理台 (`/admin`, `:8088/admin`)**：管理员专属深空科技风控制台（60 秒 CPU/RAM/GPU 实时遥测波形、拖拽上传入库、版本化全量重刷与 Alias 零停机切换、混合检索调试台、家庭账号管理）
-- **标准 MCP 服务 (`/mcp/sse` & Stdio)**：免登录供 Antigravity (`agy`)、Claude Code / Claude Desktop、Codex、OpenCode、Pi Agent 等外部 AI 客户端直接调用本地权威育儿知识库
+- **智能问答台 (`/chat`, `:8090`)**：现代浅色对话体验（支持多账号登录与首次强制改密、独立历史会话与动态个人档案隔离、显式 7 节点循证 RAG、**本地知识库 `[L1]` + 权威网络 `[W1]` 双源并行检索与分组溯源**、输入框 `🌐 双源联网` 实时开关、动态系统 Icon/Favicon、可插拔安全警示、深度思考切换、停止生成与 Markdown 导出）
+- **浅色管理与热配置控制台 (`/admin`, `:8088/admin`)**：
+  - **可视化热配置中心（免改 YAML、免重启容器）**：7 大配置分组全覆盖（品牌文案与 **Base64 Icon 存库上传**、公用 LLM IP:端口与连通性探测、网络数据源与 **SearXNG + 1 跳网页正文抓取**、检索与分块参数、文档分类与 `jieba` 词典热重载、系统提示词实时预览与安全护栏正则测试、个人档案与快捷卡片），内置 **3 套场景预设**、**20 版本历史一键回滚** 与配置包导入导出
+  - **运维与文档治理**：60 秒 CPU/RAM/GPU 实时遥测波形、拖拽上传入库、版本化全量重刷与 Alias 零停机切换、混合检索调试台 (Playground)、多角色账号管理
+- **标准 MCP 服务 (`/mcp/sse` & Stdio)**：免登录供 Antigravity (`agy`)、Claude Code / Claude Desktop、Codex、OpenCode、Pi Agent 等外部 AI 客户端直接调用本地知识库
 
 ---
 
-## 硬件基线（实测）
+## 硬件与服务基线（实测）
 
-- **内存**：32 GB RAM
-- **显卡**：NVIDIA 16 GB VRAM（5 容器满载实测约 `12.6 / 16.0 GB`，预留约 3.4 GB 裕量）
-- *其他显存规格（8 GB / 12 GB / 24 GB+ / 无独显）的备选模型与量化版对照表见 [部署指南附录](./docs/guides/deployment.md#附录不同显存规格下的模型选型与量化版推荐)。*
+- **内存**：32 GB RAM（最低 16 GB）
+- **显卡**：NVIDIA 16 GB VRAM（`Infinity` + 独立公用 `local-llm-service` 满载实测约 `12.6~13.2 / 16.0 GB`）
+- **公用基础服务解耦**：
+  - `local-llm-service`（`http://host.docker.internal:8081/v1`）：独立常驻的 `llama.cpp` CUDA 推理服务，可被本机多个项目共享，亦可在 `/admin` 一键切换为其他 OpenAI 兼容地址
+  - `local-searxng-service`（`http://host.docker.internal:8082`）：独立常驻的免 Key 元搜索引擎（资源配额 `CPU 0.1~1c / 内存 100M~256M`），配合内置 1 跳网页正文清洗器实现免费双源检索
+- *其他显存规格（8 GB / 12 GB / 24 GB+ / 无独显）的模型选型与量化版对照表见 [部署指南附录](./docs/feat-general-kb-v2/guides/deployment.md#附录不同显存规格下的模型选型与量化版推荐)。*
 
 ---
 
@@ -33,10 +38,12 @@
 
 | 服务 | 访问地址 | 说明 |
 | :--- | :--- | :--- |
-| 育儿问答台 (`/chat`) | `http://localhost:8090/` | 家庭成员登录（初始账号：`willis` 管理员 / `nami` 成员，初密 `123456`，首次登录强制改密） |
-| 知识库与账号管理台 (`/admin`) | `http://localhost:8088/admin` | 仅限 `admin` 角色（如 `willis`）登录访问 |
+| 智能问答台 (`/chat`) | `http://localhost:8090/` | 全部注册成员登录（初始账号：`willis` 管理员 / `nami` 成员，初密 `123456`，首次登录强制改密） |
+| 管理与热配置控制台 (`/admin`) | `http://localhost:8088/admin` | 仅限 `admin` 角色（如 `willis`）登录访问 |
 | MCP Server (SSE) | `http://localhost:8088/mcp/sse` | 免登录，供外部 AI 客户端接入 |
 | Qdrant Dashboard | `http://localhost:6333/dashboard` | 底层向量库管理面板 |
+| 公用 LLM 服务 *(独立部署)* | `http://localhost:8081/v1` | `local-llm-service` OpenAI 兼容接口 |
+| 公用 SearXNG *(独立部署)* | `http://localhost:8082/` | `local-searxng-service` 元搜索引擎 |
 
 > 同局域网手机或其他电脑只需将 `localhost` 替换为宿主机局域网 IP（Windows 下先运行 `scripts\windows\enable_lan_access.bat` 放行防火墙）。
 
@@ -46,8 +53,8 @@
 
 - [项目协作与文档治理规约 (`AGENTS.md`)](./AGENTS.md)
 - [文档中心总目录 (`docs/README.md`)](./docs/README.md)
-- [跨平台部署、模型选型与排障指南 (`docs/guides/deployment.md`)](./docs/guides/deployment.md)
-- [产品使用与多端 MCP 接入指南 (`docs/guides/user_guide.md`)](./docs/guides/user_guide.md)
-- [系统总体架构与详细设计 (`docs/architecture/system_design.md`)](./docs/architecture/system_design.md)
-- [需求规格说明书 (`docs/product/requirements.md`)](./docs/product/requirements.md)
-- [双端 UI/UX 设计规范 (`docs/product/ui_design.md`)](./docs/product/ui_design.md)
+- [产品使用与多端 MCP 接入指南 (`user_guide.md`)](./docs/feat-general-kb-v2/guides/user_guide.md)
+- [跨平台部署、模型选型与排障指南 (`deployment.md`)](./docs/feat-general-kb-v2/guides/deployment.md)
+- [v2.1 管理台热配置与双源检索设计 (`feat-admin-hot-config`)](./docs/feat-admin-hot-config/architecture/design.md)
+- [v2.0 通用知识库系统架构设计 (`system_design.md`)](./docs/feat-general-kb-v2/architecture/system_design.md)
+- [企业级生产 RAG 与概念知识库 (`docs/concepts/`)](./docs/concepts/README.md)

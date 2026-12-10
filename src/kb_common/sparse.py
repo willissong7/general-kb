@@ -52,6 +52,22 @@ def load_jieba_dict(dict_path: Path | None = None) -> None:
             return
 
 
+def reload_jieba_dict_from_text(dict_text: str, runtime_path: Path | None = None) -> None:
+    """Persist online jieba user dictionary text and hot-reload into jieba immediately."""
+    cleaned = (dict_text or "").strip()
+    if not cleaned:
+        return
+    if runtime_path is None:
+        runtime_path = Path("/app/data/server/runtime_jieba_dict.txt")
+        if not runtime_path.parent.exists():
+            runtime_path = Path.cwd() / "data" / "server" / "runtime_jieba_dict.txt"
+    runtime_path.parent.mkdir(parents=True, exist_ok=True)
+    runtime_path.write_text(cleaned + "\n", encoding="utf-8")
+    resolved = str(runtime_path.resolve())
+    jieba.load_userdict(resolved)
+    _LOADED_DICTS.add(resolved)
+
+
 def load_pediatric_dict(dict_path: Path | None = None) -> None:
     """Backward-compatible alias for load_jieba_dict."""
     load_jieba_dict(dict_path=dict_path)

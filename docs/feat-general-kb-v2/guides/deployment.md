@@ -8,20 +8,23 @@
 
 | 维度 | 推荐配置 | 实测资源占用 |
 | :--- | :--- | :--- |
-| **系统内存** | 32 GB RAM（最低 16 GB） | 5 容器常态约 6~8 GB |
-| **显卡（GPU）** | NVIDIA 16 GB VRAM（如 RTX 4060 Ti 16G） | 满载约 **12.6 / 16.0 GB**（预留 ~3.4 GB 裕量） |
+| **系统内存** | 32 GB RAM（最低 16 GB） | 4 核心容器 + 2 公用服务常态约 6~8 GB |
+| **显卡（GPU）** | NVIDIA 16 GB VRAM（如 RTX 4060 Ti 16G） | 满载约 **12.6~13.2 / 16.0 GB**（预留 ~3 GB 裕量） |
 | **磁盘空间** | 25 GB+ 可用空间 | 3 个模型合计 ~8.5 GB + 容器镜像 ~10 GB |
 | **容器运行时** | Docker Engine / Docker Desktop + Docker Compose v2 + NVIDIA Container Toolkit | 支持 CUDA GPU 直通 |
 
-### 显存占用明细（5 容器全开实测）
+### 容器与显存占用明细（核心 4 容器 + 2 项独立公用服务）
 
-| 容器 | 端口 | 承载组件 / 模型 | 显存占用 |
-| :--- | :--- | :--- | :--- |
-| `parenting_kb_qdrant` | `:6333`, `:6334` | Qdrant 混合向量库 | 0 GB（CPU） |
-| `parenting_kb_infinity` | `:7997` | `Qwen3-Embedding-0.6B` + `bge-reranker-v2-m3` | ~4.2 GB |
-| `parenting_kb_llm` | `:8081` | `llama.cpp` + `Qwen3-8B-Q4_K_M.gguf`（8192 上下文） | ~8.4 GB |
-| `parenting_kb_server` | `:8088` | FastAPI + FastMCP + `/admin` | 0 GB（CPU） |
-| `parenting_kb_agent` | `:8090` | 7 节点 LangGraph + `/chat` + SQLite | 0 GB（CPU） |
+| 容器 | 归属目录 | 端口 | 承载组件 / 模型 | 资源占用 |
+| :--- | :--- | :--- | :--- | :--- |
+| `general_kb_qdrant` | `general-kb` | `:6333`, `:6334` | Qdrant 混合向量库 | 0 GB VRAM（CPU） |
+| `general_kb_infinity` | `general-kb` | `:7997` | `Qwen3-Embedding-0.6B` + `bge-reranker-v2-m3` | ~3.5~4.2 GB VRAM |
+| `general_kb_server` | `general-kb` | `:8088` | FastAPI + FastMCP + `/admin` 热配置控制台 | 0 GB VRAM（CPU） |
+| `general_kb_agent` | `general-kb` | `:8090` | 7 节点 LangGraph + 双源检索 + `/chat` | 0 GB VRAM（CPU） |
+| `local_llm_server` *(独立公用)* | `../local-llm-service` | `:8081` | `llama.cpp` + `Qwen3-8B-Q4_K_M.gguf`（8192 上下文） | ~7.0~8.4 GB VRAM |
+| `local_searxng_server` *(独立公用)* | `../local-searxng-service` | `:8082` | SearXNG 元搜索引擎（免 Key，JSON 模式） | CPU 0.1~1c / 内存 100M~256M |
+
+> `general_kb_server` 与 `general_kb_agent` 已在 `docker-compose.yml` 中声明 `extra_hosts: ["host.docker.internal:host-gateway"]`，容器内默认通过 `http://host.docker.internal:8081/v1` 与 `http://host.docker.internal:8082` 访问宿主机上的公用 LLM 与 SearXNG 服务；也可随时在 `/admin` 替换为任意局域网 IP 或云端接口。
 
 ---
 
@@ -35,23 +38,11 @@
 
 ![[scripts/linux/deploy_linux.md]]
 
-### 2.3 按领域配置与热重启（v2.0 核心特性）
+### 2.3 配置管理演进：Web 热配置（v2.1 推荐）与冷启动 YAML
 
-v2.0 将所有领域个性配置收敛至根目录 `config/`（通过 `./config:/app/config:ro` 只读挂载进容器，**不打包进镜像**）：
-
-```bash
-cp config/system.example.yaml config/system.yaml
-cp config/kb_server.example.yaml config/kb_server.yaml
-cp config/kb_agent.example.yaml config/kb_agent.yaml
-# 如需增强本领域 BM25 专词分词，可按需新建 config/jieba_dict.txt（与 jieba 默认词典共同生效）
-```
-
-> 详细字段与补充词典原理参见 [config/README.md](../../../config/README.md)；非育儿参考配置示例参见 [examples/cooking/](../examples/cooking/system.yaml)。
-
-修改配置后无需重新构建镜像，直接按需重启对应容器（2~3 秒生效，不动 GPU 模型容器）：
-- 改了 `config/system.yaml`：`docker compose restart kb-server kb-agent`
-- 只改了 `config/kb_server.yaml` 或 `config/jieba_dict.txt`：`docker compose restart kb-server`
-- 只改了 `config/kb_agent.yaml`：`docker compose restart kb-agent`
+- **v2.1 推荐方式（免改文件、免重启）**：首次启动后，`kb-server` 会自动将 `config/*.yaml` 与 `config/jieba_dict.txt` 导入 **`data/server/app_config.db`** 作为初始版本 `v1`。此后所有品牌文案、系统 Icon、公用 LLM 地址、SearXNG 联网与白名单、提示词、安全护栏、`jieba` 词典、检索参数均在 **`http://localhost:8088/admin` → 系统热配置** 中可视化修改，**实时热生效、支持 20 版一键回滚**。
+- **静态基础设施配置（`.env`）**：仅 Qdrant/Infinity 地址、Embedding/Reranker 模型路径与维度、容器端口等极少数底层参数保留在 `.env` 中（修改后需重启对应容器）。
+- **首次冷启动种子模板（`config/`）**：仅在 `app_config.db` 尚不存在时自动导入一次；详见 [config/README.md](../../../config/README.md)。
 
 ---
 
@@ -99,6 +90,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\package_release.ps1
 | 路径 | 数据内容 | 备份建议 |
 | :--- | :--- | :--- |
 | `config/*.yaml` & `config/jieba_dict.txt` | 当前实例的领域配置与分词补充词典（不提交至 Git） | 建议纳入私有备份 |
+| `data/server/app_config.db` | 系统动态热配置、自定义 Base64 Icon、`jieba` 词典与最近 20 版历史快照（`kb-server` 独占） | 定期备份，或通过 `/admin` 导出 JSON 配置包 |
 | `data/server/auth.db` | 用户账号、角色权限与登录 Token（`kb-server/auth` 独占） | 定期拷贝备份（先执行 `stop` 再拷贝最佳） |
 | `data/agent/agent_chat.db` | 独立会话历史、消息记录、反馈与通用用户档案 `user_profiles`（`kb-agent` 独占） | 定期拷贝备份（先执行 `stop` 再拷贝最佳） |
 | `data/qdrant/` | Qdrant 向量索引与 Collection 别名 | 可直接拷贝，也可随时由 `data/raw_docs/` 重新入库 |
@@ -144,6 +136,16 @@ docker compose logs -f llm-server
 scripts\windows\enable_lan_access.bat
 ```
 放行后，同局域网设备访问 `http://<本机局域网IP>:8090/` 与 `http://<本机局域网IP>:8088/admin` 即可使用。
+
+### Q6：Windows 任务管理器里看不到高显存，但 `/admin` 监控页显示 12~13 GB？
+**原因**：`local_llm_server` 与 `general_kb_infinity` 运行在 WSL2 Docker 中，显存通过 `vmmemWSL` 分配，Windows 任务管理器的「进程」页不会将其归属到单个 `.exe`。  
+**验证**：切到任务管理器 **「性能 → GPU → 专用 GPU 内存」**，或在终端执行 `nvidia-smi`，即可看到与 `/admin` 完全一致的总显存占用（LLM ~7-8 GB + Infinity ~3-4 GB + Windows 桌面 ~1.5-2 GB）。
+
+### Q7：`/chat` 启用了 SearXNG 却没有出现网络出处？
+**排查顺序**：
+1. 在 `/admin` → **系统热配置 → 网络数据源** 确认右上角总开关已勾选 **「已启用联网检索」**，且保存后刷新过 `/chat` 页面（输入框左下角可见 `🌐 双源联网: 开`）；
+2. 若中文提问频繁 0 命中，检查「白名单模式」是否设为了 `strict`（严格白名单会过滤掉不在名单内的全部网页），建议改为 **`白名单优先 (prefer)`**；
+3. 确认 `local_searxng_server` 正在运行（`curl -sf "http://127.0.0.1:8082/search?q=test&format=json"` 有返回），且容器内 Endpoint 填为 `http://host.docker.internal:8082`。
 
 ---
 

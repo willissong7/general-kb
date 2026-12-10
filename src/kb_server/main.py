@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import logging
+import os
 from pathlib import Path
 import shutil
 from typing import Any, Optional
@@ -12,6 +13,7 @@ from fastapi.responses import FileResponse
 
 from kb_common.app_config import get_server_config, get_system_config
 from kb_common.config import get_settings
+from kb_common.config_store import ConfigStateSnapshot, ConfigStore
 from kb_common.models import (
     AdminOverview,
     AliasSwitchRequest,
@@ -34,6 +36,7 @@ from kb_server.auth import (
     require_admin,
     set_auth_storage,
 )
+from kb_server.config_router import ServerConfigRuntime, create_config_router
 from kb_server.inference import InfinityClient
 from kb_server.mcp_app import create_mcp_server
 from kb_server.retrieval import HybridRetrieverService
@@ -77,18 +80,47 @@ mcp_server = create_mcp_server(
     server_config=server_config,
 )
 
+
+def _apply_runtime_config(snap: ConfigStateSnapshot) -> None:
+    """Propagate hot-reloaded configuration into live kb-server singletons."""
+    new_srv = snap.config.to_server_config(server_config)
+    retriever.server_config = new_srv
+    ingest_engine.server_config = new_srv
+    alias_manager.default_category = new_srv.taxonomy.default_category
+
+
+config_runtime = ServerConfigRuntime(
+    base_server_config=server_config,
+    settings=settings,
+    on_apply=_apply_runtime_config,
+)
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize Qdrant alias, dedicated AuthStorage (auth.db), and telemetry sampler."""
+    """Initialize Qdrant alias, dedicated AuthStorage (auth.db), ConfigStore, and telemetry sampler."""
     auth_storage = AuthStorage(settings.auth_db_path)
     await auth_storage.initialize()
     set_auth_storage(auth_storage)
     logger.info("Auth SQLite storage ready at %s", settings.auth_db_path)
+
+    config_store = ConfigStore(settings.config_db_path)
+    initial_snap = await config_store.initialize(
+        settings=settings,
+        llm_base_url=os.getenv("LLM_BASE_URL") or None,
+        llm_model_name=os.getenv("LLM_MODEL_NAME") or None,
+    )
+    config_runtime.store = config_store
+    config_runtime.apply_snapshot(initial_snap)
+    logger.info(
+        "Hot-reload ConfigStore ready at %s (v%d)",
+        settings.config_db_path,
+        initial_snap.version,
+    )
     try:
-        custom_fields = [t.field for t in server_config.taxonomy.custom_taggers]
+        custom_fields = [t.field for t in config_runtime.server_config.taxonomy.custom_taggers]
         active = alias_manager.ensure_alias_initialized(
             settings.qdrant_initial_collection,
             custom_fields=custom_fields,
@@ -101,12 +133,15 @@ async def lifespan(_app: FastAPI):
     await telemetry_sampler.stop()
     await infinity_client.close()
     alias_manager.close()
+    await config_store.close()
+    config_runtime.store = None
     set_auth_storage(None)
     await auth_storage.close()
 
 
-app = FastAPI(title=f"{system_config.name} Server", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title=f"{system_config.name} Server", version="2.1.0", lifespan=lifespan)
 app.include_router(create_auth_router())
+app.include_router(create_config_router(config_runtime))
 app.mount("/mcp", mcp_server.sse_app())
 
 
@@ -118,7 +153,8 @@ async def health() -> dict[str, object]:
     active_col = alias_manager.get_active_collection() if qdrant_ok else None
     return {
         "status": "ok" if (qdrant_ok and infinity_ok) else "degraded",
-        "instance_id": system_config.id,
+        "instance_id": config_runtime.system_config.id,
+        "config_version": config_runtime.version,
         "qdrant": qdrant_ok,
         "infinity": infinity_ok,
         "active_alias": settings.qdrant_alias,
@@ -151,14 +187,16 @@ async def api_domain_schema(collection_name: Optional[str] = None) -> dict[str, 
     custom_fields = (
         alias_manager.get_custom_filterable_fields(collection_name=active_col) if qdrant_ok else {}
     )
+    live_sys = config_runtime.system_config
+    live_srv = config_runtime.server_config
     return {
-        "instance_id": system_config.id,
+        "instance_id": live_sys.id,
         "active_alias": settings.qdrant_alias,
         "active_collection": active_col,
-        "mcp_server_name": server_config.mcp.server_name,
-        "search_tool_name": server_config.mcp.search_tool_name,
-        "default_category": server_config.taxonomy.default_category,
-        "categories": server_config.taxonomy.all_category_names(),
+        "mcp_server_name": live_srv.mcp.server_name,
+        "search_tool_name": live_srv.mcp.search_tool_name,
+        "default_category": live_srv.taxonomy.default_category,
+        "categories": live_srv.taxonomy.all_category_names(),
         "payload_schema": payload_schema,
         "custom_fields": custom_fields,
     }
@@ -170,15 +208,18 @@ async def api_admin_ui_config() -> dict[str, Any]:
     qdrant_ok = alias_manager.health_check()
     payload_schema = alias_manager.get_payload_schema() if qdrant_ok else {}
     custom_fields = alias_manager.get_custom_filterable_fields() if qdrant_ok else {}
+    live_sys = config_runtime.system_config
+    live_srv = config_runtime.server_config
     return {
-        "system": system_config.model_dump(),
-        "admin_ui": server_config.admin_ui.model_dump(),
-        "default_category": server_config.taxonomy.default_category,
-        "categories": server_config.taxonomy.all_category_names(),
+        "config_version": config_runtime.version,
+        "system": live_sys.model_dump(),
+        "admin_ui": live_srv.admin_ui.model_dump(),
+        "default_category": live_srv.taxonomy.default_category,
+        "categories": live_srv.taxonomy.all_category_names(),
         "payload_schema": payload_schema,
         "custom_fields": custom_fields,
-        "mcp_server_name": server_config.mcp.server_name,
-        "search_tool_name": server_config.mcp.search_tool_name,
+        "mcp_server_name": live_srv.mcp.server_name,
+        "search_tool_name": live_srv.mcp.search_tool_name,
     }
 
 

@@ -3,9 +3,9 @@
 storage:
   agent_db_path: "/app/data/agent_chat.db"
 
-# 2. 上游服务连接地址（.env 环境变量可覆盖）
+# 2. 上游服务连接地址（支持配置外部公用 LLM 的 IP:端口，.env 环境变量优先级高于此处）
 upstream:
-  llm_base_url: "http://llm-server:8080/v1"
+  llm_base_url: "http://host.docker.internal:8081/v1"
   mcp_server_url: "http://kb-server:8000/mcp/sse"
 
 # 3. 用户个人档案表单模板（仅定义空白表单 Schema，与 Qdrant 零耦合；实际数据按 user_id 存于 SQLite user_profiles 表）

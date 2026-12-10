@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>本地智能知识库助手</title>
+  <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -161,8 +162,9 @@
     <!-- Sidebar Header -->
     <div class="p-3.5 flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-2 min-w-0">
-        <div class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <div class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
+          <img x-show="uiConfig.system.icon_base64" :src="uiConfig.system.icon_base64" alt="logo" class="w-full h-full object-cover" />
+          <svg x-show="!uiConfig.system.icon_base64" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
           </svg>
         </div>
@@ -443,19 +445,37 @@
                     </div>
                   </template>
 
-                  <!-- 5. Clickable Citation Chips -->
+                  <!-- 5. Dual-Source Clickable Citation Chips (Local KB + Authoritative Web) -->
                   <template x-if="msg.citations && msg.citations.length > 0">
-                    <div class="pt-1">
-                      <div class="text-[11px] font-semibold text-slate-400 mb-1.5">参考权威出处（点击查看原文）</div>
-                      <div class="flex flex-wrap gap-1.5">
-                        <template x-for="cit in msg.citations" :key="cit.index">
-                          <button @click="openCitationModal(cit)"
-                                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] transition">
-                            <span class="font-bold text-blue-600" x-text="'[' + cit.index + ']'"></span>
-                            <span class="max-w-[180px] truncate" x-text="cit.source + (cit.page ? ' · ' + cit.page : '')"></span>
-                          </button>
-                        </template>
-                      </div>
+                    <div class="pt-1 space-y-2">
+                      <template x-if="msg.citations.some(c => c.source_type !== 'web')">
+                        <div>
+                          <div class="text-[11px] font-semibold text-slate-400 mb-1.5">📚 本地知识库出处（点击查看原文）</div>
+                          <div class="flex flex-wrap gap-1.5">
+                            <template x-for="cit in msg.citations.filter(c => c.source_type !== 'web')" :key="'l-' + cit.index">
+                              <button @click="openCitationModal(cit)"
+                                      class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] transition">
+                                <span class="font-bold text-blue-600" x-text="'[' + cit.index + ']'"></span>
+                                <span class="max-w-[190px] truncate" x-text="cit.source + (cit.page ? ' · ' + cit.page : '')"></span>
+                              </button>
+                            </template>
+                          </div>
+                        </div>
+                      </template>
+                      <template x-if="msg.citations.some(c => c.source_type === 'web')">
+                        <div>
+                          <div class="text-[11px] font-semibold text-emerald-600 mb-1.5">🌐 权威网络出处（点击查看摘要或跳转原文）</div>
+                          <div class="flex flex-wrap gap-1.5">
+                            <template x-for="cit in msg.citations.filter(c => c.source_type === 'web')" :key="'w-' + cit.index">
+                              <button @click="openCitationModal(cit)"
+                                      class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 hover:border-emerald-400 text-[11px] transition">
+                                <span class="font-bold text-emerald-700" x-text="'[' + cit.index + ']'"></span>
+                                <span class="max-w-[200px] truncate" x-text="(cit.title || cit.source) + ' · ' + cit.source"></span>
+                              </button>
+                            </template>
+                          </div>
+                        </div>
+                      </template>
                     </div>
                   </template>
 
@@ -515,6 +535,15 @@
               <button x-show="uiConfig.profile_schema.enabled" x-cloak type="button" @click="openProfileModal()"
                       class="px-2.5 py-1 rounded-full bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-600 hover:text-blue-700 transition max-w-[220px] truncate">
                 <span x-text="composerProfileChipText()"></span>
+              </button>
+
+              <button x-show="uiConfig.web_search && uiConfig.web_search.enabled" x-cloak type="button"
+                      @click="webSearchEnabled = !webSearchEnabled"
+                      :class="webSearchEnabled ? 'bg-emerald-50 text-emerald-700 border-emerald-300 font-medium' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'"
+                      class="px-2.5 py-1 rounded-full border flex items-center gap-1.5 transition"
+                      :title="'当前模式: ' + (uiConfig.web_search.trigger_mode || 'parallel')">
+                <span>🌐</span>
+                <span x-text="webSearchEnabled ? (uiConfig.web_search.trigger_mode === 'fallback' ? '联网兜底: 开' : '双源联网: 开') : '联网补充: 关'"></span>
               </button>
             </div>
 
@@ -621,6 +650,12 @@
       </div>
       <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700 leading-relaxed max-h-80 overflow-y-auto thin-scroll whitespace-pre-wrap"
            x-text="activeCitation?.snippet || ''"></div>
+      <div x-show="activeCitation?.url" class="mt-3 flex justify-end">
+        <a :href="activeCitation?.url" target="_blank" rel="noopener noreferrer"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+          <span>🌐 打开权威原文链接</span>
+        </a>
+      </div>
     </div>
   </div>
 
@@ -649,6 +684,13 @@
             title: '个人偏好档案',
             stale_days: 0,
             fields: []
+          },
+          web_search: {
+            enabled: false,
+            trigger_mode: 'parallel',
+            provider: 'duckduckgo',
+            allowed_domains: [],
+            domain_mode: 'strict'
           }
         },
 
@@ -675,6 +717,7 @@
 
         inputText: '',
         fastMode: true,
+        webSearchEnabled: false,
         isStreaming: false,
         abortController: null,
         activeCitation: null,
@@ -695,7 +738,13 @@
               if (cfg.system) this.uiConfig.system = { ...this.uiConfig.system, ...cfg.system };
               if (cfg.chat_ui) this.uiConfig.chat_ui = { ...this.uiConfig.chat_ui, ...cfg.chat_ui };
               if (cfg.profile_schema) this.uiConfig.profile_schema = { ...this.uiConfig.profile_schema, ...cfg.profile_schema };
+              if (cfg.web_search) {
+                this.uiConfig.web_search = { ...this.uiConfig.web_search, ...cfg.web_search };
+                this.webSearchEnabled = Boolean(cfg.web_search.enabled && cfg.web_search.trigger_mode !== 'manual');
+              }
               document.title = this.uiConfig.system.name || '本地智能知识库助手';
+              const fav = document.getElementById('dynamic-favicon');
+              if (fav && this.uiConfig.system.icon_base64) fav.href = this.uiConfig.system.icon_base64;
             }
           } catch {}
         },
@@ -1141,6 +1190,7 @@
                 query: q,
                 session_id: this.currentSessionId,
                 fast_mode: this.fastMode,
+                enable_web_search: this.uiConfig.web_search?.enabled ? this.webSearchEnabled : false,
                 truncate_from_message_id: opts.truncateFromId || null
               })
             });

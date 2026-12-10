@@ -3,677 +3,1142 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LOCAL-KB // NEURAL VECTOR CONSOLE</title>
+  <title>知识库管理控制台</title>
+  <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-  <script async src="https://cdn.jsdelivr.net/npm/tsparticles-slim@2.12.0/tsparticles.slim.bundle.min.js"></script>
   <script async src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
   <script async src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
   <style>
     :root {
-      --bg-void: #050814;
-      --glass-bg: rgba(11, 18, 34, 0.78);
+      --bg-canvas: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
     }
     body {
-      background-color: var(--bg-void);
-      background-image:
-        radial-gradient(circle at 12% 18%, rgba(34, 211, 238, 0.09) 0%, transparent 36%),
-        radial-gradient(circle at 88% 22%, rgba(245, 158, 11, 0.08) 0%, transparent 34%),
-        radial-gradient(circle at 20% 78%, rgba(59, 130, 246, 0.10) 0%, transparent 38%),
-        radial-gradient(circle at 82% 85%, rgba(16, 185, 129, 0.08) 0%, transparent 38%),
-        linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
-      background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+      background-color: var(--bg-canvas);
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
     }
-    #tsparticles { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
-    .cyber-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
-    .cyber-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); border-radius: 4px; }
-    .cyber-scroll::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 4px; }
-    .cyber-scroll::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.65); }
+    .thin-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .thin-scroll::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    .thin-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
-    .glass-base {
-      background: var(--glass-bg);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
-    .glass-base:hover { transform: translateY(-1px); }
-    .theme-cyan { border: 1px solid rgba(34, 211, 238, 0.30); background-image: radial-gradient(circle at top right, rgba(34, 211, 238, 0.09), transparent 55%); }
-    .theme-cyan:hover { border-color: rgba(34, 211, 238, 0.65); box-shadow: 0 12px 36px rgba(34, 211, 238, 0.14); }
-    .theme-blue { border: 1px solid rgba(59, 130, 246, 0.32); background-image: radial-gradient(circle at top right, rgba(59, 130, 246, 0.10), transparent 55%); }
-    .theme-blue:hover { border-color: rgba(59, 130, 246, 0.68); box-shadow: 0 12px 36px rgba(59, 130, 246, 0.15); }
-    .theme-emerald { border: 1px solid rgba(16, 185, 129, 0.30); background-image: radial-gradient(circle at top right, rgba(16, 185, 129, 0.09), transparent 55%); }
-    .theme-emerald:hover { border-color: rgba(16, 185, 129, 0.65); box-shadow: 0 12px 36px rgba(16, 185, 129, 0.14); }
-    .theme-amber { border: 1px solid rgba(245, 158, 11, 0.32); background-image: radial-gradient(circle at top right, rgba(245, 158, 11, 0.10), transparent 55%); }
-    .theme-amber:hover { border-color: rgba(245, 158, 11, 0.68); box-shadow: 0 12px 36px rgba(245, 158, 11, 0.15); }
-
-    .pulse-dot { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); animation: pulse-ring 2s infinite; }
+    .card:hover {
+      border-color: #cbd5e1;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+    }
+    .dropzone {
+      background: #f8fafc;
+      border: 1.5px dashed #93c5fd;
+      transition: all 0.2s ease;
+    }
+    .dropzone.drag-active, .dropzone:hover {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+    .pulse-dot { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); animation: pulse-ring 2s infinite; }
     @keyframes pulse-ring {
-      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
-      70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
       100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
     }
-    .holo-dropzone {
-      background: linear-gradient(135deg, rgba(14, 165, 233, 0.08), rgba(56, 189, 248, 0.04));
-      border: 1.5px dashed rgba(34, 211, 238, 0.5);
-      transition: all 0.25s ease;
+    .field-input {
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.5rem;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: #0f172a;
+      font-size: 0.75rem;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    .holo-dropzone.drag-active, .holo-dropzone:hover {
-      border-color: #22d3ee;
-      background: linear-gradient(135deg, rgba(34, 211, 238, 0.18), rgba(14, 165, 233, 0.12));
-      box-shadow: inset 0 0 24px rgba(34, 211, 238, 0.20);
+    .field-input:focus {
+      outline: none;
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
     }
-    .scan-bar {
-      background: linear-gradient(90deg, transparent, #22d3ee, #38bdf8, transparent);
-      background-size: 200% 100%;
-      animation: shimmer 2.4s linear infinite;
-    }
-    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-    .btn-cyan { background: linear-gradient(135deg, #0284c7, #06b6d4); box-shadow: 0 0 18px rgba(6, 182, 212, 0.35); }
-    .btn-amber { background: linear-gradient(135deg, #d97706, #f59e0b); box-shadow: 0 0 18px rgba(245, 158, 11, 0.30); }
-    .btn-emerald { background: linear-gradient(135deg, #059669, #10b981); box-shadow: 0 0 18px rgba(16, 185, 129, 0.35); }
     [x-cloak] { display: none !important; }
   </style>
 </head>
-<body class="text-slate-100 min-h-screen antialiased relative" x-data="adminApp()" x-init="init()">
-  <div id="tsparticles"></div>
+<body class="min-h-screen antialiased" x-data="adminApp()" x-init="init()">
 
-  <!-- 管理员登录遮罩 -->
-  <div x-show="authReady && !currentUser" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-[#050814]/92 backdrop-blur-md p-4">
-    <div class="glass-base theme-cyan rounded-2xl w-full max-w-md p-6 space-y-5">
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center">
-          <i data-lucide="shield-check" class="w-5 h-5 text-cyan-300"></i>
+  <!-- Toast 提示 -->
+  <div x-show="toastMsg" x-cloak x-transition
+       class="fixed top-5 right-5 z-[60] px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 border"
+       :class="toastType === 'error' ? 'bg-red-50 text-red-700 border-red-200' : (toastType === 'warn' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-900 text-white border-slate-800')"
+       x-text="toastMsg"></div>
+
+  <!-- 管理员登录遮罩（浅色清爽卡片） -->
+  <div x-show="authReady && !currentUser" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-100/95 backdrop-blur-sm p-4">
+    <div class="card rounded-2xl w-full max-w-md p-7 space-y-5">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center overflow-hidden shrink-0">
+          <img x-show="uiConfig.system.icon_base64" :src="uiConfig.system.icon_base64" alt="logo" class="w-full h-full object-cover" />
+          <i x-show="!uiConfig.system.icon_base64" data-lucide="shield-check" class="w-5 h-5 text-blue-600"></i>
         </div>
         <div>
-          <h2 class="text-base font-extrabold text-white" x-text="`${uiConfig.system.name} // 管理员登录`"></h2>
-          <p class="text-xs text-slate-400" x-text="uiConfig.system.subtitle || '仅限管理员账号进入知识库与账号管理台'"></p>
+          <h2 class="text-base font-extrabold text-slate-900" x-text="`${uiConfig.system.name} · 管理员登录`"></h2>
+          <p class="text-xs text-slate-500 mt-0.5" x-text="uiConfig.system.subtitle || '知识库运维、配置热更新与账号管理台'"></p>
         </div>
       </div>
-      <div x-show="authError" x-cloak class="px-3 py-2 rounded-lg bg-red-950/70 border border-red-500/50 text-red-200 text-xs" x-text="authError"></div>
+      <div x-show="authError" x-cloak class="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs" x-text="authError"></div>
       <div class="space-y-3 text-xs">
         <div>
-          <label class="block text-slate-300 mb-1">管理员用户名</label>
-          <input type="text" x-model="loginForm.username" @keydown.enter="submitLogin()" placeholder="输入管理员用户名"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:outline-none focus:border-cyan-400" />
+          <label class="block text-slate-700 font-medium mb-1">管理员用户名</label>
+          <input type="text" x-model="loginForm.username" @keydown.enter="submitLogin()" placeholder="输入管理员用户名" class="field-input py-2.5" />
         </div>
         <div>
-          <label class="block text-slate-300 mb-1">登录密码</label>
-          <input type="password" x-model="loginForm.password" @keydown.enter="submitLogin()" placeholder="输入密码"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:outline-none focus:border-cyan-400" />
+          <label class="block text-slate-700 font-medium mb-1">登录密码</label>
+          <input type="password" x-model="loginForm.password" @keydown.enter="submitLogin()" placeholder="输入密码" class="field-input py-2.5" />
         </div>
       </div>
       <button @click="submitLogin()" :disabled="authBusy"
-        class="w-full btn-cyan py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50">
+        class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-sm disabled:opacity-50 transition">
         <span x-text="authBusy ? '验证中...' : '登录管理控制台'"></span>
       </button>
     </div>
   </div>
 
   <!-- 首次登录强制改密弹窗 -->
-  <div x-show="currentUser && currentUser.must_change_password" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-[#050814]/92 backdrop-blur-md p-4">
-    <div class="glass-base theme-amber rounded-2xl w-full max-w-md p-6 space-y-4">
+  <div x-show="currentUser && currentUser.must_change_password" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-sm p-4">
+    <div class="card rounded-2xl w-full max-w-md p-6 space-y-4">
       <div>
-        <h2 class="text-base font-extrabold text-amber-300">首次登录安全提示：请修改初始密码</h2>
-        <p class="text-xs text-slate-400 mt-1">当前账号 <span class="text-white font-mono" x-text="currentUser?.username"></span> 使用的是初始密码，修改完成后即可进入控制台。</p>
+        <h2 class="text-base font-extrabold text-amber-700">首次登录安全提示：请修改初始密码</h2>
+        <p class="text-xs text-slate-500 mt-1">当前账号 <span class="text-slate-900 font-mono font-semibold" x-text="currentUser?.username"></span> 使用的是初始密码，修改后即可进入控制台。</p>
       </div>
-      <div x-show="pwdError" x-cloak class="px-3 py-2 rounded-lg bg-red-950/70 border border-red-500/50 text-red-200 text-xs" x-text="pwdError"></div>
+      <div x-show="pwdError" x-cloak class="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs" x-text="pwdError"></div>
       <div class="space-y-3 text-xs">
         <div>
-          <label class="block text-slate-300 mb-1">原密码</label>
-          <input type="password" x-model="pwdForm.old_password" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:outline-none focus:border-amber-400" />
+          <label class="block text-slate-700 font-medium mb-1">原密码</label>
+          <input type="password" x-model="pwdForm.old_password" class="field-input py-2" />
         </div>
         <div>
-          <label class="block text-slate-300 mb-1">新密码（至少 6 位，且不能与原密码相同）</label>
-          <input type="password" x-model="pwdForm.new_password" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:outline-none focus:border-amber-400" />
+          <label class="block text-slate-700 font-medium mb-1">新密码（至少 6 位，不能与原密码相同）</label>
+          <input type="password" x-model="pwdForm.new_password" class="field-input py-2" />
         </div>
         <div>
-          <label class="block text-slate-300 mb-1">确认新密码</label>
-          <input type="password" x-model="pwdForm.confirm_password" @keydown.enter="submitChangePassword()" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:outline-none focus:border-amber-400" />
+          <label class="block text-slate-700 font-medium mb-1">确认新密码</label>
+          <input type="password" x-model="pwdForm.confirm_password" @keydown.enter="submitChangePassword()" class="field-input py-2" />
         </div>
       </div>
       <div class="flex gap-2">
-        <button @click="logout()" class="px-4 py-2 rounded-xl bg-slate-800 border border-slate-600 text-xs text-slate-300">退出</button>
-        <button @click="submitChangePassword()" class="flex-1 btn-amber py-2 rounded-xl text-xs font-bold text-white">确认修改并进入</button>
+        <button @click="logout()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs text-slate-700">退出</button>
+        <button @click="submitChangePassword()" class="flex-1 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-xs font-bold text-white">确认修改并进入</button>
       </div>
     </div>
   </div>
 
-  <div x-show="currentUser && !currentUser.must_change_password" x-cloak class="relative z-10 max-w-7xl mx-auto px-5 py-6 space-y-6">
-    <!-- 顶部主控台 -->
-    <header class="glass-base theme-cyan rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 relative overflow-hidden">
-      <div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-cyan-400 via-blue-500 to-emerald-400"></div>
-      <div class="flex items-center gap-4">
-        <div class="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center shadow-[0_0_16px_rgba(34,211,238,0.25)]">
-          <i data-lucide="cpu" class="w-6 h-6 text-cyan-300"></i>
+  <!-- 主控台外壳 -->
+  <div x-show="currentUser && !currentUser.must_change_password" x-cloak class="min-h-screen flex flex-col">
+    <!-- 顶部吸顶浅色导航栏 -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+      <div class="max-w-7xl mx-auto px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm overflow-hidden shrink-0">
+            <img x-show="uiConfig.system.icon_base64" :src="uiConfig.system.icon_base64" alt="logo" class="w-full h-full object-cover" />
+            <i x-show="!uiConfig.system.icon_base64" data-lucide="layers" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-sm sm:text-base font-extrabold text-slate-900" x-text="uiConfig.admin_ui.title || `${uiConfig.system.name} 控制台`"></h1>
+              <span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-mono font-semibold"
+                    x-text="`cfg v${uiConfig.config_version || configMeta.version || 1}`"></span>
+            </div>
+            <p class="text-[11px] text-slate-500 font-mono">
+              ALIAS: <span class="text-emerald-700 font-semibold" x-text="overview.active_alias || 'kb_active'"></span>
+              → <span class="text-blue-700" x-text="overview.active_collection || '未初始化'"></span>
+              <span class="mx-1.5 text-slate-300">|</span>
+              <span class="text-slate-600" x-text="`${overview.embedding_model || ''} + ${overview.reranker_model || ''}`"></span>
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 class="text-lg font-extrabold tracking-wide text-white" x-text="`${uiConfig.system.name} // NEURAL VECTOR CONSOLE`"></h1>
-          <p class="text-xs text-slate-400 mt-1 font-mono">
-            ALIAS: <span class="text-emerald-400" x-text="overview.active_alias || 'kb_active'"></span>
-            ➔ <span class="text-cyan-300" x-text="overview.active_collection || '未初始化'"></span>
-            <span class="mx-2 text-slate-600">|</span>
-            ENGINE: <span class="text-amber-300" x-text="`${overview.embedding_model} + ${overview.reranker_model}`"></span>
-          </p>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <div class="px-2.5 py-1 rounded-full border flex items-center gap-1.5 font-medium"
+            :class="overview.qdrant_healthy ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-red-50 border-red-200 text-red-700'">
+            <span class="w-2 h-2 rounded-full" :class="overview.qdrant_healthy ? 'bg-emerald-500 pulse-dot' : 'bg-red-500'"></span>
+            Qdrant <span x-text="overview.qdrant_healthy ? '在线' : '离线'"></span>
+          </div>
+          <div class="px-2.5 py-1 rounded-full border flex items-center gap-1.5 font-medium"
+            :class="overview.infinity_healthy ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-red-50 border-red-200 text-red-700'">
+            <span class="w-2 h-2 rounded-full" :class="overview.infinity_healthy ? 'bg-blue-500' : 'bg-red-500'"></span>
+            Infinity <span x-text="overview.infinity_healthy ? '就绪' : '离线'"></span>
+          </div>
+          <a :href="chatUrl" target="_blank" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-slate-700 hover:text-blue-700 font-medium transition">
+            打开 /chat ↗
+          </a>
+          <button @click="refreshAll()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium">
+            刷新
+          </button>
+          <div class="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 flex items-center gap-2">
+            <span class="font-medium" x-text="currentUser?.display_name || currentUser?.username"></span>
+            <button @click="logout()" class="text-red-600 hover:text-red-700 font-semibold">退出</button>
+          </div>
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2.5 text-xs">
-        <div class="px-3 py-1.5 rounded-lg border flex items-center gap-2"
-          :class="overview.qdrant_healthy ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300' : 'bg-red-950/60 border-red-500/40 text-red-300'">
-          <span class="w-2 h-2 rounded-full" :class="overview.qdrant_healthy ? 'bg-emerald-400 pulse-dot' : 'bg-red-400'"></span>
-          Qdrant: <span x-text="overview.qdrant_healthy ? '在线' : '离线'"></span>
-        </div>
-        <div class="px-3 py-1.5 rounded-lg border flex items-center gap-2"
-          :class="overview.infinity_healthy ? 'bg-amber-950/50 border-amber-500/40 text-amber-300' : 'bg-red-950/60 border-red-500/40 text-red-300'">
-          <span class="w-2 h-2 rounded-full" :class="overview.infinity_healthy ? 'bg-amber-400' : 'bg-red-400'"></span>
-          Infinity GPU: <span x-text="overview.infinity_healthy ? '就绪' : '离线'"></span>
-        </div>
-        <button @click="toggleParticles()"
-          class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-          <span x-text="particlesEnabled ? '粒子特效: 开' : '粒子特效: 关'"></span>
+      <!-- 主功能 Tab 栏 -->
+      <div class="max-w-7xl mx-auto px-5 flex items-center gap-1 overflow-x-auto border-t border-slate-100 bg-slate-50/70">
+        <button @click="activeTab='overview'"
+                :class="activeTab==='overview' ? 'border-blue-600 text-blue-700 bg-white font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'"
+                class="px-4 py-2.5 text-xs border-b-2 transition whitespace-nowrap">📊 概览与知识库</button>
+        <button @click="activeTab='search'"
+                :class="activeTab==='search' ? 'border-blue-600 text-blue-700 bg-white font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'"
+                class="px-4 py-2.5 text-xs border-b-2 transition whitespace-nowrap">🔍 混合检索调试</button>
+        <button @click="activeTab='users'"
+                :class="activeTab==='users' ? 'border-blue-600 text-blue-700 bg-white font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'"
+                class="px-4 py-2.5 text-xs border-b-2 transition whitespace-nowrap">👥 账号与权限</button>
+        <button @click="openConfigTab()"
+                :class="activeTab==='config' ? 'border-blue-600 text-blue-700 bg-white font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'"
+                class="px-4 py-2.5 text-xs border-b-2 transition whitespace-nowrap flex items-center gap-1.5">
+          <span>⚙️ 系统配置（热生效）</span>
+          <span x-show="configDirty" x-cloak class="w-2 h-2 rounded-full bg-amber-500"></span>
         </button>
-        <button @click="refreshAll()"
-          class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600 text-slate-200">
-          刷新
-        </button>
-        <div class="px-3 py-1.5 rounded-lg bg-slate-900/90 border border-blue-500/40 text-blue-200 flex items-center gap-2">
-          <span x-text="`${currentUser?.display_name || ''} (${currentUser?.username || ''})`"></span>
-          <button @click="logout()" class="text-red-300 hover:text-red-200 underline ml-1">退出</button>
-        </div>
       </div>
     </header>
 
-    <!-- 4 栏核心 KPI -->
-    <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="glass-base theme-cyan rounded-2xl p-5 flex flex-col justify-between">
-        <div class="flex items-center justify-between text-xs text-cyan-300/90 font-medium">
-          <span>已收录权威文档</span>
-          <span class="p-1.5 rounded-lg bg-cyan-500/15 border border-cyan-400/30"><i data-lucide="book-open" class="w-4 h-4 text-cyan-300"></i></span>
-        </div>
-        <div class="mt-2 flex items-baseline gap-2">
-          <span class="text-3xl font-black text-white font-mono" x-text="overview.total_documents"></span>
-          <span class="text-xs text-cyan-400">份 PDF/EPUB/MD</span>
-        </div>
-        <div class="mt-3 h-1 w-full bg-slate-800 rounded-full overflow-hidden"><div class="h-full w-full scan-bar"></div></div>
-      </div>
+    <main class="max-w-7xl w-full mx-auto px-5 py-6 space-y-6 flex-1">
 
-      <div class="glass-base theme-emerald rounded-2xl p-5 flex flex-col justify-between">
-        <div class="flex items-center justify-between text-xs text-emerald-300/90 font-medium">
-          <span>向量索引总分块</span>
-          <span class="p-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30"><i data-lucide="layers" class="w-4 h-4 text-emerald-300"></i></span>
-        </div>
-        <div class="mt-2 flex items-baseline gap-2">
-          <span class="text-3xl font-black text-emerald-400 font-mono" x-text="overview.total_chunks.toLocaleString()"></span>
-          <span class="text-xs text-slate-400">Dense + Sparse</span>
-        </div>
-        <div class="mt-3 text-[11px] font-mono text-emerald-300/80">Parent-Child · IDF BM25</div>
-      </div>
+      <!-- ==================== TAB 1: 概览与知识库 ==================== -->
+      <div x-show="activeTab==='overview'" class="space-y-6">
+        <!-- 4 栏核心 KPI -->
+        <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="card rounded-2xl p-5 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-xs text-slate-500 font-semibold">
+              <span>已收录权威文档</span>
+              <span class="p-1.5 rounded-lg bg-blue-50 text-blue-600"><i data-lucide="book-open" class="w-4 h-4"></i></span>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span class="text-3xl font-black text-slate-900 font-mono" x-text="overview.total_documents"></span>
+              <span class="text-xs text-slate-500">份 PDF/EPUB/MD</span>
+            </div>
+            <div class="mt-3 text-[11px] text-blue-600 font-medium">支持增量上传与单文档重刷</div>
+          </div>
 
-      <div class="glass-base theme-blue rounded-2xl p-5 flex flex-col justify-between">
-        <div class="flex items-center justify-between text-xs text-blue-300/90 font-medium">
-          <span>MCP 服务接入点</span>
-          <span class="p-1.5 rounded-lg bg-blue-500/15 border border-blue-400/30"><i data-lucide="radio" class="w-4 h-4 text-blue-300"></i></span>
-        </div>
-        <div class="mt-2 flex items-baseline gap-2">
-          <span class="text-2xl font-bold text-blue-300 font-mono">/mcp/sse</span>
-        </div>
-        <div class="mt-3 text-[11px] text-blue-200/70 font-mono" x-text="`TOOL: ${uiConfig.search_tool_name || 'search_kb'} · 别名数: ${Object.keys(overview.aliases || {}).length}`"></div>
-      </div>
+          <div class="card rounded-2xl p-5 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-xs text-slate-500 font-semibold">
+              <span>向量索引总分块</span>
+              <span class="p-1.5 rounded-lg bg-emerald-50 text-emerald-600"><i data-lucide="layers" class="w-4 h-4"></i></span>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span class="text-3xl font-black text-emerald-700 font-mono" x-text="overview.total_chunks.toLocaleString()"></span>
+              <span class="text-xs text-slate-500">Dense + Sparse</span>
+            </div>
+            <div class="mt-3 text-[11px] font-mono text-slate-500">Parent-Child · IDF BM25</div>
+          </div>
 
-      <div class="glass-base theme-amber rounded-2xl p-4 flex items-center justify-between">
-        <div>
-          <div class="text-xs text-amber-300/90 font-medium">知识分类分布</div>
-          <div class="text-[11px] text-slate-400 mt-1">实时聚合 Payload</div>
-        </div>
-        <div id="categoryChart" class="w-28 h-24"></div>
-      </div>
-    </section>
+          <div class="card rounded-2xl p-5 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-xs text-slate-500 font-semibold">
+              <span>MCP 服务接入点</span>
+              <span class="p-1.5 rounded-lg bg-indigo-50 text-indigo-600"><i data-lucide="radio" class="w-4 h-4"></i></span>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span class="text-2xl font-bold text-indigo-700 font-mono">/mcp/sse</span>
+            </div>
+            <div class="mt-3 text-[11px] text-slate-500 font-mono" x-text="`TOOL: ${uiConfig.search_tool_name || 'search_kb'} · 别名数: ${Object.keys(overview.aliases || {}).length}`"></div>
+          </div>
 
-    <!-- 算力遥测条: 真实 60s 历史波形 + 坐标轴 + 沿线循环光点 -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <!-- CPU -->
-      <div class="glass-base theme-cyan rounded-2xl p-3.5 space-y-1.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-cyan-300 flex items-center gap-1.5 font-medium"><i data-lucide="cpu" class="w-3.5 h-3.5"></i>CPU 利用率 (%)</span>
-          <span class="font-mono font-bold text-cyan-300" x-text="`${telemetry.cpu_percent}%`"></span>
-        </div>
-        <svg viewBox="0 0 240 62" class="w-full h-14 overflow-visible">
-          <defs><linearGradient id="grad-cpu" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22d3ee" stop-opacity="0.32"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs>
-          <text x="0" y="9" font-size="8" fill="#64748b" font-family="monospace">100%</text>
-          <line x1="26" y1="6" x2="236" y2="6" stroke="#1e293b" stroke-dasharray="2,2"/>
-          <text x="4" y="29" font-size="8" fill="#64748b" font-family="monospace">50%</text>
-          <line x1="26" y1="26" x2="236" y2="26" stroke="#1e293b" stroke-dasharray="2,2"/>
-          <text x="8" y="48" font-size="8" fill="#64748b" font-family="monospace">0%</text>
-          <line x1="26" y1="46" x2="236" y2="46" stroke="#334155"/>
-          <path :d="buildAreaPath(telemetry.history_cpu, 100)" fill="url(#grad-cpu)"/>
-          <path id="wave-cpu" :d="buildLinePath(telemetry.history_cpu, 100)" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round"/>
-          <circle r="4.5" fill="#22d3ee" opacity="0.35"><animateMotion dur="2.0s" repeatCount="indefinite"><mpath href="#wave-cpu"/></animateMotion></circle>
-          <circle r="2.3" fill="#ecfeff"><animateMotion dur="2.0s" repeatCount="indefinite"><mpath href="#wave-cpu"/></animateMotion></circle>
-          <text x="26" y="58" font-size="8" fill="#64748b" font-family="monospace">-60s</text>
-          <text x="131" y="58" font-size="8" fill="#64748b" font-family="monospace" text-anchor="middle">-30s</text>
-          <text x="236" y="58" font-size="8" fill="#22d3ee" font-family="monospace" text-anchor="end">Now</text>
-        </svg>
-        <div class="text-[10px] font-mono text-slate-500" x-text="`${telemetry.cpu_cores} Cores · 纵轴: 占用率 / 横轴: 近60秒`"></div>
-      </div>
+          <div class="card rounded-2xl p-4 flex items-center justify-between">
+            <div>
+              <div class="text-xs text-slate-600 font-semibold">知识分类分布</div>
+              <div class="text-[11px] text-slate-400 mt-1">实时聚合 Payload</div>
+            </div>
+            <div id="categoryChart" class="w-28 h-24"></div>
+          </div>
+        </section>
 
-      <!-- RAM -->
-      <div class="glass-base theme-blue rounded-2xl p-3.5 space-y-1.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-blue-300 flex items-center gap-1.5 font-medium"><i data-lucide="memory-stick" class="w-3.5 h-3.5"></i>系统内存 (GB)</span>
-          <span class="font-mono font-bold text-blue-300" x-text="`${telemetry.ram_used_gb} / ${telemetry.ram_total_gb}G`"></span>
-        </div>
-        <svg viewBox="0 0 240 62" class="w-full h-14 overflow-visible">
-          <defs><linearGradient id="grad-ram" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3b82f6" stop-opacity="0.32"/><stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/></linearGradient></defs>
-          <text x="2" y="9" font-size="8" fill="#64748b" font-family="monospace" x-text="`${Math.round(telemetry.ram_total_gb)}G`"></text>
-          <line x1="26" y1="6" x2="236" y2="6" stroke="#1e293b" stroke-dasharray="2,2"/>
-          <text x="2" y="29" font-size="8" fill="#64748b" font-family="monospace" x-text="`${Math.round(telemetry.ram_total_gb/2)}G`"></text>
-          <line x1="26" y1="26" x2="236" y2="26" stroke="#1e293b" stroke-dasharray="2,2"/>
-          <text x="6" y="48" font-size="8" fill="#64748b" font-family="monospace">0G</text>
-          <line x1="26" y1="46" x2="236" y2="46" stroke="#334155"/>
-          <path :d="buildAreaPath(telemetry.history_ram, telemetry.ram_total_gb || 32)" fill="url(#grad-ram)"/>
-          <path id="wave-ram" :d="buildLinePath(telemetry.history_ram, telemetry.ram_total_gb || 32)" fill="none" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round"/>
-          <circle r="4.5" fill="#3b82f6" opacity="0.35"><animateMotion dur="2.3s" repeatCount="indefinite"><mpath href="#wave-ram"/></animateMotion></circle>
-          <circle r="2.3" fill="#eff6ff"><animateMotion dur="2.3s" repeatCount="indefinite"><mpath href="#wave-ram"/></animateMotion></circle>
-          <text x="26" y="58" font-size="8" fill="#64748b" font-family="monospace">-60s</text>
-          <text x="131" y="58" font-size="8" fill="#64748b" font-family="monospace" text-anchor="middle">-30s</text>
-          <text x="236" y="58" font-size="8" fill="#3b82f6" font-family="monospace" text-anchor="end">Now</text>
-        </svg>
-        <div class="text-[10px] font-mono text-slate-500" x-text="`占用 ${telemetry.ram_percent}% · 纵轴: 已用GB / 横轴: 近60秒`"></div>
-      </div>
+        <!-- 算力遥测条（浅色清爽波形图） -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- CPU -->
+          <div class="card rounded-2xl p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-700 font-semibold">CPU 利用率 (%)</span>
+              <span class="font-mono font-bold text-blue-600" x-text="`${telemetry.cpu_percent}%`"></span>
+            </div>
+            <svg viewBox="0 0 240 62" class="w-full h-14 overflow-visible">
+              <defs><linearGradient id="grad-cpu" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.18"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0"/></linearGradient></defs>
+              <text x="0" y="9" font-size="8" fill="#64748b" font-family="monospace">100%</text>
+              <line x1="26" y1="6" x2="236" y2="6" stroke="#e2e8f0" stroke-dasharray="2,2"/>
+              <text x="4" y="29" font-size="8" fill="#64748b" font-family="monospace">50%</text>
+              <line x1="26" y1="26" x2="236" y2="26" stroke="#e2e8f0" stroke-dasharray="2,2"/>
+              <text x="8" y="48" font-size="8" fill="#64748b" font-family="monospace">0%</text>
+              <line x1="26" y1="46" x2="236" y2="46" stroke="#cbd5e1"/>
+              <path :d="buildAreaPath(telemetry.history_cpu, 100)" fill="url(#grad-cpu)"/>
+              <path id="wave-cpu" :d="buildLinePath(telemetry.history_cpu, 100)" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round"/>
+              <text x="26" y="58" font-size="8" fill="#94a3b8" font-family="monospace">-60s</text>
+              <text x="131" y="58" font-size="8" fill="#94a3b8" font-family="monospace" text-anchor="middle">-30s</text>
+              <text x="236" y="58" font-size="8" fill="#2563eb" font-family="monospace" text-anchor="end">Now</text>
+            </svg>
+            <div class="text-[10px] font-mono text-slate-500" x-text="`${telemetry.cpu_cores} Cores · 近 60 秒`"></div>
+          </div>
 
-      <!-- GPU VRAM -->
-      <div class="glass-base theme-emerald rounded-2xl p-3.5 space-y-1.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-emerald-300 flex items-center gap-1.5 font-medium"><i data-lucide="gpu" class="w-3.5 h-3.5"></i>GPU 显存 (GB)</span>
-          <span class="font-mono font-bold text-emerald-300" x-text="telemetry.gpu_available ? `${telemetry.gpu_vram_used_gb} / ${telemetry.gpu_vram_total_gb}G` : 'N/A'"></span>
-        </div>
-        <svg viewBox="0 0 240 62" class="w-full h-14 overflow-visible">
-          <defs><linearGradient id="grad-vram" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#10b981" stop-opacity="0.32"/><stop offset="100%" stop-color="#10b981" stop-opacity="0"/></linearGradient></defs>
-          <text x="2" y="9" font-size="8" fill="#64748b" font-family="monospace" x-text="`${Math.round(telemetry.gpu_vram_total_gb || 16)}G`"></text>
-          <line x1="26" y1="6" x2="236" y2="6" stroke="#1e293b" stroke-dasharray="2,2"/>
-          <text x="6" y="29" font-size="8" fill="#64748b" font-family="monospace" x-text="`${Math.round((telemetry.gpu_vram_total_gb || 16)/2)}G`"></text>
-          <line x1="26" y1="26" x2="236" y2="26" stroke="#1e293b" stroke-dasharray="2,2"/>
-          <text x="6" y="48" font-size="8" fill="#64748b" font-family="monospace">0G</text>
-          <line x1="26" y1="46" x2="236" y2="46" stroke="#334155"/>
-          <path :d="buildAreaPath(telemetry.history_vram, telemetry.gpu_vram_total_gb || 16)" fill="url(#grad-vram)"/>
-          <path id="wave-vram" :d="buildLinePath(telemetry.history_vram, telemetry.gpu_vram_total_gb || 16)" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round"/>
-          <circle r="4.5" fill="#10b981" opacity="0.35"><animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#wave-vram"/></animateMotion></circle>
-          <circle r="2.3" fill="#ecfdf5"><animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#wave-vram"/></animateMotion></circle>
-          <text x="26" y="58" font-size="8" fill="#64748b" font-family="monospace">-60s</text>
-          <text x="131" y="58" font-size="8" fill="#64748b" font-family="monospace" text-anchor="middle">-30s</text>
-          <text x="236" y="58" font-size="8" fill="#10b981" font-family="monospace" text-anchor="end">Now</text>
-        </svg>
-        <div class="text-[10px] font-mono text-slate-500" x-text="`${telemetry.gpu_name} · 纵轴: 显存GB / 横轴: 近60秒`"></div>
-      </div>
+          <!-- RAM -->
+          <div class="card rounded-2xl p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-700 font-semibold">系统内存 (GB)</span>
+              <span class="font-mono font-bold text-indigo-600" x-text="`${telemetry.ram_used_gb} / ${telemetry.ram_total_gb}G`"></span>
+            </div>
+            <svg viewBox="0 0 240 62" class="w-full h-14 overflow-visible">
+              <defs><linearGradient id="grad-ram" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4f46e5" stop-opacity="0.18"/><stop offset="100%" stop-color="#4f46e5" stop-opacity="0"/></linearGradient></defs>
+              <text x="2" y="9" font-size="8" fill="#64748b" font-family="monospace" x-text="`${Math.round(telemetry.ram_total_gb)}G`"></text>
+              <line x1="26" y1="6" x2="236" y2="6" stroke="#e2e8f0" stroke-dasharray="2,2"/>
+              <text x="2" y="29" font-size="8" fill="#64748b" font-family="monospace" x-text="`${Math.round(telemetry.ram_total_gb/2)}G`"></text>
+              <line x1="26" y1="26" x2="236" y2="26" stroke="#e2e8f0" stroke-dasharray="2,2"/>
+              <text x="6" y="48" font-size="8" fill="#64748b" font-family="monospace">0G</text>
+              <line x1="26" y1="46" x2="236" y2="46" stroke="#cbd5e1"/>
+              <path :d="buildAreaPath(telemetry.history_ram, telemetry.ram_total_gb || 32)" fill="url(#grad-ram)"/>
+              <path id="wave-ram" :d="buildLinePath(telemetry.history_ram, telemetry.ram_total_gb || 32)" fill="none" stroke="#4f46e5" stroke-width="1.8" stroke-linecap="round"/>
+              <text x="26" y="58" font-size="8" fill="#94a3b8" font-family="monospace">-60s</text>
+              <text x="131" y="58" font-size="8" fill="#94a3b8" font-family="monospace" text-anchor="middle">-30s</text>
+              <text x="236" y="58" font-size="8" fill="#4f46e5" font-family="monospace" text-anchor="end">Now</text>
+            </svg>
+            <div class="text-[10px] font-mono text-slate-500" x-text="`占用 ${telemetry.ram_percent}% · 近 60 秒`"></div>
+          </div>
 
-      <!-- GPU 算力与温度 -->
-      <div class="glass-base theme-amber rounded-2xl p-3.5 space-y-1.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-amber-300 flex items-center gap-1.5 font-medium"><i data-lucide="thermometer" class="w-3.5 h-3.5"></i>GPU 算力 (%)</span>
-          <span class="font-mono font-bold text-amber-300" x-text="telemetry.gpu_available ? `${telemetry.gpu_util_percent}% · ${telemetry.gpu_temp_c}°C` : 'N/A'"></span>
-        </div>
-        <svg viewBox="0 0 240 62" class="w-full h-14 overflow-visible">
-          <defs><linearGradient id="grad-gpu" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f59e0b" stop-opacity="0.32"/><stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/></linearGradient></defs>
-          <text x="0" y="9" font-size="8" fill="#64748b" font-family="monospace">100%</text>
-          <line x1="26" y1="6" x2="236" y2="6" stroke="#1e293b" stroke-dasharray="2,2"/>
-          <text x="4" y="29" font-size="8" fill="#64748b" font-family="monospace">50%</text>
-          <line x1="26" y1="26" x2="236" y2="26" stroke="#1e293b" stroke-dasharray="2,2"/>
-          <text x="8" y="48" font-size="8" fill="#64748b" font-family="monospace">0%</text>
-          <line x1="26" y1="46" x2="236" y2="46" stroke="#334155"/>
-          <path :d="buildAreaPath(telemetry.history_gpu_util, 100)" fill="url(#grad-gpu)"/>
-          <path id="wave-gpu" :d="buildLinePath(telemetry.history_gpu_util, 100)" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/>
-          <circle r="4.5" fill="#f59e0b" opacity="0.35"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#wave-gpu"/></animateMotion></circle>
-          <circle r="2.3" fill="#fffbeb"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#wave-gpu"/></animateMotion></circle>
-          <text x="26" y="58" font-size="8" fill="#64748b" font-family="monospace">-60s</text>
-          <text x="131" y="58" font-size="8" fill="#64748b" font-family="monospace" text-anchor="middle">-30s</text>
-          <text x="236" y="58" font-size="8" fill="#f59e0b" font-family="monospace" text-anchor="end">Now</text>
-        </svg>
-        <div class="text-[10px] font-mono text-slate-500" x-text="`功耗 ${telemetry.gpu_power_w}W · 纵轴: 负载% / 横轴: 近60秒`"></div>
-      </div>
-    </section>
+          <!-- GPU VRAM -->
+          <div class="card rounded-2xl p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-700 font-semibold">GPU 显存 (GB)</span>
+              <span class="font-mono font-bold text-emerald-600" x-text="telemetry.gpu_available ? `${telemetry.gpu_vram_used_gb} / ${telemetry.gpu_vram_total_gb}G` : 'N/A'"></span>
+            </div>
+            <svg viewBox="0 0 240 62" class="w-full h-14 overflow-visible">
+              <defs><linearGradient id="grad-vram" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#059669" stop-opacity="0.18"/><stop offset="100%" stop-color="#059669" stop-opacity="0"/></linearGradient></defs>
+              <text x="2" y="9" font-size="8" fill="#64748b" font-family="monospace" x-text="`${Math.round(telemetry.gpu_vram_total_gb || 16)}G`"></text>
+              <line x1="26" y1="6" x2="236" y2="6" stroke="#e2e8f0" stroke-dasharray="2,2"/>
+              <text x="6" y="29" font-size="8" fill="#64748b" font-family="monospace" x-text="`${Math.round((telemetry.gpu_vram_total_gb || 16)/2)}G`"></text>
+              <line x1="26" y1="26" x2="236" y2="26" stroke="#e2e8f0" stroke-dasharray="2,2"/>
+              <text x="6" y="48" font-size="8" fill="#64748b" font-family="monospace">0G</text>
+              <line x1="26" y1="46" x2="236" y2="46" stroke="#cbd5e1"/>
+              <path :d="buildAreaPath(telemetry.history_vram, telemetry.gpu_vram_total_gb || 16)" fill="url(#grad-vram)"/>
+              <path id="wave-vram" :d="buildLinePath(telemetry.history_vram, telemetry.gpu_vram_total_gb || 16)" fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round"/>
+              <text x="26" y="58" font-size="8" fill="#94a3b8" font-family="monospace">-60s</text>
+              <text x="131" y="58" font-size="8" fill="#94a3b8" font-family="monospace" text-anchor="middle">-30s</text>
+              <text x="236" y="58" font-size="8" fill="#059669" font-family="monospace" text-anchor="end">Now</text>
+            </svg>
+            <div class="text-[10px] font-mono text-slate-500 truncate" x-text="`${telemetry.gpu_name || 'GPU'} · 近 60 秒`"></div>
+          </div>
 
-    <!-- 核心双舱：知识摄入舱 + 版本重刷舱 -->
-    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div class="glass-base theme-cyan rounded-2xl p-5 space-y-4 relative overflow-hidden">
-        <div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-cyan-400 to-sky-500"></div>
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-cyan-200 flex items-center gap-2">
-            <i data-lucide="upload-cloud" class="w-4 h-4 text-cyan-400"></i>
-            知识摄入舱 (Ingest &amp; Upload)
-          </h2>
-          <span class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/30 text-[10px] font-mono text-cyan-300">PDF / EPUB / MD / DOCX</span>
-        </div>
-        <div class="holo-dropzone rounded-xl p-6 text-center cursor-pointer space-y-2"
-          :class="{'drag-active': isDragging}"
-          @click="$refs.fileInput.click()"
-          @dragover.prevent="isDragging=true"
-          @dragleave.prevent="isDragging=false"
-          @drop.prevent="handleDrop($event)">
-          <input type="file" x-ref="fileInput" class="hidden" accept=".pdf,.epub,.md,.markdown,.docx,.txt" @change="selectedFileName = $refs.fileInput.files[0]?.name || ''" />
-          <i data-lucide="file-plus-2" class="w-8 h-8 text-cyan-300 mx-auto"></i>
-          <div class="text-sm font-medium text-slate-100" x-text="selectedFileName ? `已选择: ${selectedFileName}` : '拖拽文档至此全息感应区，或点击选择文件'"></div>
-          <div class="text-xs text-slate-400">自动执行目录树提取、表格保护、动态分类与父子分块向量化</div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2.5">
-          <input type="text" x-model="uploadSourceName" placeholder="可选：自定义来源名称（留空则使用文件名）"
-            class="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-slate-950/80 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-cyan-400" />
-          <button @click="uploadAndIngest()" class="btn-cyan px-4 py-2 rounded-lg text-xs font-semibold text-white">上传并刷入</button>
-          <button @click="scanAndIngest()" class="px-3 py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-xs font-medium">
-            扫描 raw_docs
-          </button>
-        </div>
-      </div>
+          <!-- GPU Util -->
+          <div class="card rounded-2xl p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-700 font-semibold">GPU 算力 (%)</span>
+              <span class="font-mono font-bold text-amber-600" x-text="telemetry.gpu_available ? `${telemetry.gpu_util_percent}% · ${telemetry.gpu_temp_c}°C` : 'N/A'"></span>
+            </div>
+            <svg viewBox="0 0 240 62" class="w-full h-14 overflow-visible">
+              <defs><linearGradient id="grad-gpu" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#d97706" stop-opacity="0.18"/><stop offset="100%" stop-color="#d97706" stop-opacity="0"/></linearGradient></defs>
+              <text x="0" y="9" font-size="8" fill="#64748b" font-family="monospace">100%</text>
+              <line x1="26" y1="6" x2="236" y2="6" stroke="#e2e8f0" stroke-dasharray="2,2"/>
+              <text x="4" y="29" font-size="8" fill="#64748b" font-family="monospace">50%</text>
+              <line x1="26" y1="26" x2="236" y2="26" stroke="#e2e8f0" stroke-dasharray="2,2"/>
+              <text x="8" y="48" font-size="8" fill="#64748b" font-family="monospace">0%</text>
+              <line x1="26" y1="46" x2="236" y2="46" stroke="#cbd5e1"/>
+              <path :d="buildAreaPath(telemetry.history_gpu_util, 100)" fill="url(#grad-gpu)"/>
+              <path id="wave-gpu" :d="buildLinePath(telemetry.history_gpu_util, 100)" fill="none" stroke="#d97706" stroke-width="1.8" stroke-linecap="round"/>
+              <text x="26" y="58" font-size="8" fill="#94a3b8" font-family="monospace">-60s</text>
+              <text x="131" y="58" font-size="8" fill="#94a3b8" font-family="monospace" text-anchor="middle">-30s</text>
+              <text x="236" y="58" font-size="8" fill="#d97706" font-family="monospace" text-anchor="end">Now</text>
+            </svg>
+            <div class="text-[10px] font-mono text-slate-500" x-text="`功耗 ${telemetry.gpu_power_w}W · 近 60 秒`"></div>
+          </div>
+        </section>
 
-      <div class="glass-base theme-amber rounded-2xl p-5 space-y-3.5 relative overflow-hidden">
-        <div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-amber-400 to-orange-500"></div>
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-amber-200 flex items-center gap-2">
-            <i data-lucide="refresh-cw" class="w-4 h-4 text-amber-400"></i>
-            向量库全量重刷与版本管理 (Reindex &amp; Alias)
-          </h2>
-          <span class="text-[11px] font-mono text-amber-300/80">零停机切换</span>
-        </div>
-        <div class="flex items-center gap-2.5">
-          <input type="text" x-model="reindexTarget" placeholder="目标版本名，如 kb_active_v2"
-            class="flex-1 px-3 py-2 rounded-lg bg-slate-950/80 border border-slate-700 text-xs font-mono text-amber-200 focus:outline-none focus:border-amber-400" />
-          <label class="flex items-center gap-1.5 text-xs text-slate-300 shrink-0">
-            <input type="checkbox" x-model="autoSwitchAlias" class="rounded bg-slate-800 border-slate-600" />
-            自动切换
-          </label>
-          <button @click="triggerReindex()" class="btn-amber px-4 py-2 rounded-lg text-xs font-semibold text-white shrink-0">
-            新建版本重刷
-          </button>
-        </div>
-        <div class="max-h-36 overflow-y-auto cyber-scroll pr-1 space-y-2">
-          <template x-for="col in overview.collections" :key="col.name">
-            <div class="flex items-center justify-between px-3 py-2 rounded-xl text-xs"
-              :class="col.is_active ? 'bg-emerald-950/40 border border-emerald-500/45' : 'bg-slate-950/60 border border-amber-500/25'">
+        <!-- 文档上传 + 向量库重刷 -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="card rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="upload-cloud" class="w-4 h-4 text-blue-600"></i>
+                文档上传与解析入库
+              </h2>
+              <span class="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-mono text-blue-700">PDF / EPUB / MD / DOCX</span>
+            </div>
+            <div class="dropzone rounded-xl p-6 text-center cursor-pointer space-y-2"
+              :class="{'drag-active': isDragging}"
+              @click="$refs.fileInput.click()"
+              @dragover.prevent="isDragging=true"
+              @dragleave.prevent="isDragging=false"
+              @drop.prevent="handleDrop($event)">
+              <input type="file" x-ref="fileInput" class="hidden" accept=".pdf,.epub,.md,.markdown,.docx,.txt" @change="selectedFileName = $refs.fileInput.files[0]?.name || ''" />
+              <i data-lucide="file-plus-2" class="w-8 h-8 text-blue-500 mx-auto"></i>
+              <div class="text-sm font-semibold text-slate-800" x-text="selectedFileName ? `已选择: ${selectedFileName}` : '拖拽文档至此，或点击选择文件'"></div>
+              <div class="text-xs text-slate-500">自动执行目录树提取、表格保护、动态分类与父子分块向量化</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <input type="text" x-model="uploadSourceName" placeholder="可选：自定义来源名称（留空使用文件名）" class="field-input flex-1 min-w-[180px]" />
+              <button @click="uploadAndIngest()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white">上传并刷入</button>
+              <button @click="scanAndIngest()" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-medium">扫描 raw_docs</button>
+            </div>
+          </div>
+
+          <div class="card rounded-2xl p-5 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="refresh-cw" class="w-4 h-4 text-amber-600"></i>
+                向量库全量重刷与蓝绿别名切换
+              </h2>
+              <span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-700">零停机切换</span>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <input type="text" x-model="reindexTarget" placeholder="目标版本名，如 kb_active_v2" class="field-input flex-1 font-mono" />
+              <label class="flex items-center gap-1.5 text-xs text-slate-600 shrink-0">
+                <input type="checkbox" x-model="autoSwitchAlias" class="rounded border-slate-300 text-blue-600" />
+                自动切换
+              </label>
+              <button @click="triggerReindex()" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-xs font-semibold text-white shrink-0">新建版本重刷</button>
+            </div>
+            <div class="max-h-36 overflow-y-auto thin-scroll pr-1 space-y-2">
+              <template x-for="col in overview.collections" :key="col.name">
+                <div class="flex items-center justify-between px-3 py-2 rounded-xl text-xs border"
+                  :class="col.is_active ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full" :class="col.is_active ? 'bg-emerald-500' : 'bg-slate-400'"></span>
+                    <span class="font-mono font-semibold text-slate-900" x-text="col.name"></span>
+                    <span class="text-slate-500" x-text="`(${col.points_count} vectors)`"></span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span x-show="col.is_active" class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono text-[10px] font-semibold">ACTIVE</span>
+                    <button x-show="!col.is_active" @click="switchAlias(col.name)" class="px-2 py-1 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-medium">设为活跃</button>
+                    <button x-show="!col.is_active" @click="deleteCollection(col.name)" class="px-2 py-1 rounded bg-white border border-slate-200 text-slate-500 hover:text-red-600 text-[11px]">删除</button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </section>
+
+        <!-- 文档资产列表 + 异步任务日志 -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 card rounded-2xl p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="database" class="w-4 h-4 text-blue-600"></i>
+                已入库知识资产
+              </h2>
               <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full" :class="col.is_active ? 'bg-emerald-400' : 'bg-slate-500'"></span>
-                <span class="font-mono font-semibold text-white" x-text="col.name"></span>
-                <span class="text-slate-400" x-text="`(${col.points_count} vectors)`"></span>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <span x-show="col.is_active" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px]">ACTIVE ALIAS</span>
-                <button x-show="!col.is_active" @click="switchAlias(col.name)"
-                  class="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px]">设为活跃</button>
-                <button x-show="!col.is_active" @click="deleteCollection(col.name)"
-                  class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-400 hover:text-red-300 text-[11px]">删除旧版</button>
+                <input type="text" x-model="docFilterText" @input="docPage=1" placeholder="搜索来源/文件名..." class="field-input w-40 py-1" />
+                <select x-model="docFilterCat" @change="docPage=1" class="field-input w-28 py-1">
+                  <option value="">全部分类</option>
+                  <template x-for="cat in availableCategories()" :key="cat">
+                    <option :value="cat" x-text="cat"></option>
+                  </template>
+                </select>
               </div>
             </div>
-          </template>
-        </div>
-      </div>
-    </section>
+            <div class="max-h-60 overflow-y-auto thin-scroll">
+              <table class="w-full text-left text-xs">
+                <thead class="text-slate-500 border-b border-slate-200 sticky top-0 bg-slate-50">
+                  <tr>
+                    <th class="py-2 px-2">来源</th>
+                    <th class="py-2 px-2">文件</th>
+                    <th class="py-2 px-2">分块</th>
+                    <th class="py-2 px-2">分类</th>
+                    <th class="py-2 px-2 text-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="doc in pagedDocuments()" :key="doc.doc_id">
+                    <tr class="hover:bg-slate-50">
+                      <td class="py-2.5 px-2 font-semibold text-slate-900" x-text="doc.source"></td>
+                      <td class="py-2.5 px-2 font-mono text-slate-500" x-text="doc.file_name"></td>
+                      <td class="py-2.5 px-2 font-mono text-blue-700 font-semibold" x-text="doc.chunk_count"></td>
+                      <td class="py-2.5 px-2"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200" x-text="doc.categories.join(' / ')"></span></td>
+                      <td class="py-2.5 px-2 text-right space-x-1.5 whitespace-nowrap">
+                        <button @click="replaceDoc(doc.doc_id)" class="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200">重刷</button>
+                        <button @click="deleteDoc(doc.doc_id, doc.source)" class="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200">删除</button>
+                      </td>
+                    </tr>
+                  </template>
+                  <tr x-show="filteredDocuments().length === 0">
+                    <td colspan="5" class="py-6 text-center text-slate-400">暂无匹配文档</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+              <span x-text="`共 ${filteredDocuments().length} 份 · 第 ${docPage} / ${totalDocPages()} 页`"></span>
+              <div class="space-x-1.5">
+                <button @click="if(docPage>1) docPage--" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">上一页</button>
+                <button @click="if(docPage<totalDocPages()) docPage++" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">下一页</button>
+              </div>
+            </div>
+          </div>
 
-    <!-- 资产矩阵 + 遥测终端 -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-7 glass-base theme-blue rounded-2xl p-5 space-y-3 relative overflow-hidden">
-        <div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-blue-400 to-cyan-400"></div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-bold text-blue-200 flex items-center gap-2">
-            <i data-lucide="database" class="w-4 h-4 text-blue-400"></i>
-            已入库知识资产矩阵
-          </h2>
-          <div class="flex items-center gap-2">
-            <input type="text" x-model="docFilterText" @input="docPage=1" placeholder="搜索来源/文件名..."
-              class="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-700 text-[11px] text-slate-200 w-36 focus:outline-none focus:border-blue-400" />
-            <select x-model="docFilterCat" @change="docPage=1" class="px-2 py-1 rounded-lg bg-slate-950/80 border border-slate-700 text-[11px] text-slate-300">
-              <option value="">全部分类</option>
-              <template x-for="cat in availableCategories()" :key="cat">
-                <option :value="cat" x-text="cat"></option>
+          <div class="lg:col-span-5 card rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="terminal" class="w-4 h-4 text-emerald-600"></i>
+                异步入库任务日志
+              </h2>
+              <div class="flex items-center gap-1 text-[11px]">
+                <button @click="taskFilter='all'" :class="taskFilter==='all' ? 'bg-blue-50 text-blue-700 border-blue-200 font-semibold' : 'bg-white text-slate-500 border-slate-200'" class="px-2 py-0.5 rounded border">全部</button>
+                <button @click="taskFilter='running'" :class="taskFilter==='running' ? 'bg-amber-50 text-amber-700 border-amber-200 font-semibold' : 'bg-white text-slate-500 border-slate-200'" class="px-2 py-0.5 rounded border">运行中</button>
+                <button @click="taskFilter='failed'" :class="taskFilter==='failed' ? 'bg-red-50 text-red-700 border-red-200 font-semibold' : 'bg-white text-slate-500 border-slate-200'" class="px-2 py-0.5 rounded border">失败</button>
+              </div>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 font-mono text-[11px] space-y-2.5 max-h-64 overflow-y-auto thin-scroll">
+              <template x-for="t in filteredTasks()" :key="t.task_id">
+                <div class="space-y-1 pb-2 border-b border-slate-200 last:border-0">
+                  <div class="flex items-center justify-between font-semibold"
+                    :class="{'text-emerald-700': t.status==='completed', 'text-amber-700': t.status==='running', 'text-red-600': t.status==='failed', 'text-slate-500': t.status==='pending'}">
+                    <span x-text="`[${t.task_id}] ${t.task_type.toUpperCase()} · ${t.status.toUpperCase()}`"></span>
+                    <span x-text="`${t.progress}%`"></span>
+                  </div>
+                  <div class="text-slate-600" x-text="t.error ? t.error : t.message"></div>
+                  <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div class="h-full bg-blue-600 transition-all duration-300" :style="`width: ${t.progress}%`"></div>
+                  </div>
+                </div>
               </template>
-            </select>
+              <div x-show="filteredTasks().length === 0" class="text-slate-400">暂无任务日志 · 系统就绪...</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ==================== TAB 2: 混合检索调试 ==================== -->
+      <div x-show="activeTab==='search'" x-cloak class="card rounded-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="radar" class="w-4 h-4 text-emerald-600"></i>
+            混合检索实验舱（Dense + Sparse BM25 + Rerank）
+          </h2>
+          <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-700">
+            支持多库灰度对比 &amp; Qdrant Payload 动态过滤
+          </span>
+        </div>
+        <div class="flex flex-wrap gap-2.5">
+          <input type="text" x-model="searchQuery" @keydown.enter="if (!$event.isComposing) runSearch()"
+            :placeholder="uiConfig.admin_ui.search_placeholder" class="field-input flex-1 min-w-[220px] py-2.5 text-sm" />
+          <select x-model="searchCollection" @change="onSearchCollectionChange()" class="field-input w-auto py-2.5 font-mono">
+            <option value="">目标库: 活跃别名</option>
+            <template x-for="(colName, aliasName) in (overview.aliases || {})" :key="aliasName">
+              <option :value="aliasName" x-text="`别名: ${aliasName} (${colName})`"></option>
+            </template>
+            <template x-for="col in overview.collections" :key="col.name">
+              <option :value="col.name" x-text="`物理库: ${col.name}`"></option>
+            </template>
+          </select>
+          <select x-model="searchCategory" class="field-input w-auto py-2.5">
+            <option value="">全部分类</option>
+            <template x-for="cat in availableCategories()" :key="cat">
+              <option :value="cat" x-text="cat"></option>
+            </template>
+          </select>
+          <template x-if="customFieldNames().length > 0">
+            <div class="flex items-center gap-1.5">
+              <select x-model="searchFilterKey" class="field-input w-auto py-2.5 font-mono">
+                <option value="">自定义字段</option>
+                <template x-for="fname in customFieldNames()" :key="fname">
+                  <option :value="fname" x-text="`${fname} (${uiConfig.custom_fields[fname]})`"></option>
+                </template>
+              </select>
+              <input type="text" x-model="searchFilterValue" :disabled="!searchFilterKey" @keydown.enter="if (!$event.isComposing) runSearch()"
+                placeholder="过滤值..." class="field-input w-28 py-2.5 disabled:bg-slate-100" />
+            </div>
+          </template>
+          <button @click="runSearch()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white flex items-center gap-1.5">
+            发起混合检索
+          </button>
+        </div>
+
+        <div x-show="searchResult" class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+          <div class="lg:col-span-2 space-y-3 max-h-[460px] overflow-y-auto thin-scroll pr-1">
+            <div x-show="searchResult?.low_confidence" class="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+              提示：最高重排得分低于置信阈值（low_confidence=true），若未开启联网补充，Agent 将触发保守拒答。
+            </div>
+            <template x-for="(hit, i) in (searchResult?.hits || [])" :key="hit.parent_id + i">
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-blue-700 font-bold" x-text="`#${i+1} ${hit.source}${hit.chapter_path ? ' · ' + hit.chapter_path : ''}${hit.page_number ? ' · P.' + hit.page_number : ''}`"></span>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800" x-text="hit.category"></span>
+                    <template x-for="badge in formatHitExtras(hit)" :key="badge">
+                      <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono" x-text="badge"></span>
+                    </template>
+                    <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-semibold" x-text="`Rerank: ${hit.score.toFixed(4)}`"></span>
+                  </div>
+                </div>
+                <p class="text-slate-700 whitespace-pre-wrap leading-relaxed" x-text="hit.text"></p>
+              </div>
+            </template>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+            <div class="text-xs font-semibold text-slate-600 mb-2">Top-K 重排置信度对比</div>
+            <div id="scoreChart" class="w-full h-48"></div>
           </div>
         </div>
-        <div class="max-h-56 overflow-y-auto cyber-scroll pr-1">
+      </div>
+
+      <!-- ==================== TAB 3: 账号与权限 ==================== -->
+      <div x-show="activeTab==='users'" x-cloak class="card rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">账号管理与权限控制</h2>
+            <p class="text-xs text-slate-500 mt-0.5">每个账号在 /chat 拥有完全独立的会话历史与个人档案；仅 admin 角色可登录本管理台</p>
+          </div>
+          <button @click="openCreateUserModal()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white">+ 新增账号</button>
+        </div>
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
           <table class="w-full text-left text-xs">
-            <thead class="text-slate-400 border-b border-slate-800 sticky top-0 bg-slate-950/95">
+            <thead class="bg-slate-50 text-slate-500 border-b border-slate-200">
               <tr>
-                <th class="py-2">来源</th>
-                <th class="py-2">文件</th>
-                <th class="py-2">分块</th>
-                <th class="py-2">分类</th>
-                <th class="py-2 text-right">操作</th>
+                <th class="px-3.5 py-2.5">用户名</th>
+                <th class="px-3.5 py-2.5">显示名</th>
+                <th class="px-3.5 py-2.5">角色</th>
+                <th class="px-3.5 py-2.5">状态</th>
+                <th class="px-3.5 py-2.5">最近登录</th>
+                <th class="px-3.5 py-2.5 text-right">操作</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/50">
-              <template x-for="doc in pagedDocuments()" :key="doc.doc_id">
-                <tr>
-                  <td class="py-2.5 font-semibold text-white" x-text="doc.source"></td>
-                  <td class="py-2.5 font-mono text-slate-400" x-text="doc.file_name"></td>
-                  <td class="py-2.5 font-mono text-blue-300" x-text="doc.chunk_count"></td>
-                  <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-500/15 text-blue-200 border border-blue-400/30" x-text="doc.categories.join(' / ')"></span></td>
-                  <td class="py-2.5 text-right space-x-1.5">
-                    <button @click="replaceDoc(doc.doc_id)" class="px-2 py-1 rounded bg-blue-500/20 text-blue-200 border border-blue-400/30">重刷</button>
-                    <button @click="deleteDoc(doc.doc_id, doc.source)" class="px-2 py-1 rounded bg-red-950/60 text-red-300 border border-red-800/60">删除</button>
+            <tbody class="divide-y divide-slate-100 bg-white">
+              <template x-for="u in users" :key="u.id">
+                <tr class="hover:bg-slate-50">
+                  <td class="px-3.5 py-2.5 font-mono text-blue-700 font-semibold" x-text="u.username"></td>
+                  <td class="px-3.5 py-2.5 text-slate-800" x-text="u.display_name"></td>
+                  <td class="px-3.5 py-2.5">
+                    <span class="px-2 py-0.5 rounded text-[11px] font-mono border"
+                      :class="u.role === 'admin' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200'"
+                      x-text="u.role === 'admin' ? '管理员 (admin)' : '普通成员 (member)'"></span>
+                  </td>
+                  <td class="px-3.5 py-2.5">
+                    <span class="px-2 py-0.5 rounded text-[11px] font-medium"
+                      :class="u.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'"
+                      x-text="u.is_active ? (u.must_change_password ? '待改初密' : '正常') : '已禁用'"></span>
+                  </td>
+                  <td class="px-3.5 py-2.5 font-mono text-[11px] text-slate-500" x-text="u.last_login_at ? u.last_login_at.slice(0, 19).replace('T', ' ') : '从未登录'"></td>
+                  <td class="px-3.5 py-2.5 text-right space-x-1.5 whitespace-nowrap">
+                    <button @click="toggleUserRole(u)" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">切换角色</button>
+                    <button @click="toggleUserActive(u)" class="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200" x-text="u.is_active ? '禁用' : '启用'"></button>
+                    <button @click="resetUserPassword(u)" class="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200">重置密码</button>
+                    <button x-show="u.id !== currentUser?.id" @click="deleteUser(u)" class="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200">删除</button>
                   </td>
                 </tr>
               </template>
-              <tr x-show="filteredDocuments().length === 0">
-                <td colspan="5" class="py-6 text-center text-slate-500">暂无匹配文档</td>
-              </tr>
             </tbody>
           </table>
         </div>
-        <div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] text-slate-400">
-          <span x-text="`共 ${filteredDocuments().length} 份 · 第 ${docPage} / ${totalDocPages()} 页`"></span>
-          <div class="space-x-1.5">
-            <button @click="if(docPage>1) docPage--" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">上一页</button>
-            <button @click="if(docPage<totalDocPages()) docPage++" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">下一页</button>
-          </div>
-        </div>
       </div>
 
-      <div class="lg:col-span-5 glass-base theme-emerald rounded-2xl p-5 space-y-3 relative overflow-hidden">
-        <div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-400 to-teal-400"></div>
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-sm font-bold text-emerald-200 flex items-center gap-2">
-            <i data-lucide="terminal" class="w-4 h-4 text-emerald-400"></i>
-            异步任务遥测终端
-          </h2>
-          <div class="flex items-center gap-1.5 text-[10px]">
-            <button @click="taskFilter='all'" :class="taskFilter==='all' ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40' : 'bg-slate-800 text-slate-400 border-slate-700'" class="px-2 py-0.5 rounded border">全部</button>
-            <button @click="taskFilter='running'" :class="taskFilter==='running' ? 'bg-amber-500/25 text-amber-200 border-amber-400/40' : 'bg-slate-800 text-slate-400 border-slate-700'" class="px-2 py-0.5 rounded border">运行中</button>
-            <button @click="taskFilter='failed'" :class="taskFilter==='failed' ? 'bg-red-500/25 text-red-200 border-red-400/40' : 'bg-slate-800 text-slate-400 border-slate-700'" class="px-2 py-0.5 rounded border">失败</button>
+      <!-- ==================== TAB 4: ⚙️ 系统配置（可视化热生效） ==================== -->
+      <div x-show="activeTab==='config'" x-cloak class="space-y-4">
+        <!-- 顶部吸顶操作条 -->
+        <div class="card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5 text-xs">
+            <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold"
+                  x-text="`当前版本 v${configMeta.version || 1}`"></span>
+            <span class="text-slate-500" x-text="configMeta.updated_at ? `最近更新: ${configMeta.updated_at.slice(0,19).replace('T',' ')} (${configMeta.updated_by})` : ''"></span>
+            <span x-show="configDirty" class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium">有未保存修改</span>
           </div>
-        </div>
-        <div class="bg-black/65 border border-emerald-500/25 rounded-xl p-3.5 font-mono text-[11px] space-y-2.5 max-h-60 overflow-y-auto cyber-scroll">
-          <template x-for="t in filteredTasks()" :key="t.task_id">
-            <div class="space-y-1 pb-2 border-b border-slate-800/80">
-              <div class="flex items-center justify-between"
-                :class="{'text-emerald-400': t.status==='completed', 'text-amber-300': t.status==='running', 'text-red-400': t.status==='failed', 'text-slate-400': t.status==='pending'}">
-                <span x-text="`> [${t.task_id}] ${t.task_type.toUpperCase()} ${t.status.toUpperCase()}`"></span>
-                <span x-text="`${t.progress}%`"></span>
-              </div>
-              <div class="text-slate-300" x-text="t.error ? t.error : t.message"></div>
-              <div class="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
-                <div class="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300" :style="`width: ${t.progress}%`"></div>
-              </div>
-            </div>
-          </template>
-          <div x-show="filteredTasks().length === 0" class="text-slate-500">&gt; 暂无任务日志 · 系统就绪...</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 混合检索实验舱 (支持动态分类 + Qdrant payload_schema 自定义字段过滤调试) -->
-    <section class="glass-base theme-emerald rounded-2xl p-5 space-y-4 relative overflow-hidden">
-      <div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-400 via-cyan-400 to-blue-500"></div>
-      <div class="flex items-center justify-between flex-wrap gap-2">
-        <h2 class="text-sm font-bold text-emerald-200 flex items-center gap-2">
-          <i data-lucide="radar" class="w-4 h-4 text-emerald-400"></i>
-          混合检索实验舱 (Hybrid Dense+Sparse + Rerank Playground)
-        </h2>
-        <span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-mono text-emerald-300">
-          支持多库灰度对比 &amp; Qdrant payload_schema 动态过滤
-        </span>
-      </div>
-      <div class="flex flex-wrap gap-2.5">
-        <input type="text" x-model="searchQuery" @keydown.enter="if (!$event.isComposing) runSearch()"
-          :placeholder="uiConfig.admin_ui.search_placeholder"
-          class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl bg-slate-950/85 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-400" />
-        <select x-model="searchCollection" @change="onSearchCollectionChange()" class="px-3 py-2.5 rounded-xl bg-slate-950/85 border border-emerald-500/40 text-xs text-emerald-300 font-mono">
-          <option value="">目标库: 活跃别名</option>
-          <template x-for="(colName, aliasName) in (overview.aliases || {})" :key="aliasName">
-            <option :value="aliasName" x-text="`别名: ${aliasName} (${colName})`"></option>
-          </template>
-          <template x-for="col in overview.collections" :key="col.name">
-            <option :value="col.name" x-text="`物理库: ${col.name}`"></option>
-          </template>
-        </select>
-        <select x-model="searchCategory" class="px-3 py-2.5 rounded-xl bg-slate-950/85 border border-slate-700 text-xs text-slate-200">
-          <option value="">全部分类</option>
-          <template x-for="cat in availableCategories()" :key="cat">
-            <option :value="cat" x-text="cat"></option>
-          </template>
-        </select>
-        <template x-if="customFieldNames().length > 0">
-          <div class="flex items-center gap-1.5">
-            <select x-model="searchFilterKey" class="px-2.5 py-2.5 rounded-xl bg-slate-950/85 border border-cyan-500/40 text-xs text-cyan-200 font-mono">
-              <option value="">自定义字段</option>
-              <template x-for="fname in customFieldNames()" :key="fname">
-                <option :value="fname" x-text="`${fname} (${uiConfig.custom_fields[fname]})`"></option>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <select x-model="selectedPresetId" class="field-input w-auto py-1.5">
+              <option value="">选择场景预设...</option>
+              <template x-for="p in configPresets" :key="p.id">
+                <option :value="p.id" x-text="p.name"></option>
               </template>
             </select>
-            <input type="text" x-model="searchFilterValue" :disabled="!searchFilterKey" @keydown.enter="if (!$event.isComposing) runSearch()"
-              placeholder="过滤值..."
-              class="w-28 px-2.5 py-2.5 rounded-xl bg-slate-950/85 border border-slate-700 disabled:opacity-40 text-xs text-white focus:outline-none focus:border-cyan-400" />
+            <button @click="applySelectedPreset()" :disabled="!selectedPresetId"
+                    class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 font-medium border border-slate-200">
+              套用预设
+            </button>
+            <button @click="exportConfigJson()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200">导出 JSON</button>
+            <button @click="$refs.importConfigInput.click()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200">导入 JSON</button>
+            <input type="file" x-ref="importConfigInput" class="hidden" accept=".json" @change="importConfigJson($event)" />
+            <button @click="openHistoryModal()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200">历史版本</button>
+            <button @click="saveConfig()" :disabled="configSaving"
+                    class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold shadow-sm">
+              <span x-text="configSaving ? '保存中...' : '保存并热生效'"></span>
+            </button>
           </div>
-        </template>
-        <button @click="runSearch()" class="btn-emerald px-5 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5">
-          <i data-lucide="zap" class="w-4 h-4"></i>
-          发起混合检索
-        </button>
-      </div>
+        </div>
 
-      <div x-show="searchResult" class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-        <div class="lg:col-span-2 space-y-3 max-h-96 overflow-y-auto cyber-scroll pr-1">
-          <div x-show="searchResult?.low_confidence" class="px-3 py-2 rounded-lg bg-amber-950/70 border border-amber-500/50 text-amber-200 text-xs">
-            警告：最高重排得分低于置信阈值（low_confidence=true），Agent 将拒绝据此编造回答。
-          </div>
-          <template x-for="(hit, i) in (searchResult?.hits || [])" :key="hit.parent_id + i">
-            <div class="bg-slate-950/75 border border-emerald-500/30 rounded-xl p-4 space-y-2 text-xs">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-cyan-300 font-semibold" x-text="`#${i+1} ${hit.source}${hit.chapter_path ? ' · ' + hit.chapter_path : ''}${hit.page_number ? ' · P.' + hit.page_number : ''}`"></span>
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-200" x-text="hit.category"></span>
-                  <template x-for="badge in formatHitExtras(hit)" :key="badge">
-                    <span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-200 font-mono" x-text="badge"></span>
-                  </template>
-                  <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono" x-text="`Rerank: ${hit.score.toFixed(4)}`"></span>
+        <div x-show="configError" x-cloak class="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium" x-text="configError"></div>
+
+        <!-- 左侧 7 分组导航 + 右侧配置表单 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <aside class="lg:col-span-3 card rounded-2xl p-2.5 space-y-1 text-xs">
+            <template x-for="sec in configSections" :key="sec.id">
+              <button @click="configSection = sec.id"
+                      :class="configSection === sec.id ? 'bg-blue-50 text-blue-700 font-bold border-blue-200' : 'text-slate-600 hover:bg-slate-50 border-transparent'"
+                      class="w-full text-left px-3 py-2.5 rounded-xl border flex items-center justify-between transition">
+                <span x-text="sec.label"></span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded-full"
+                      :class="sec.tag === '热生效' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'"
+                      x-text="sec.tag"></span>
+              </button>
+            </template>
+          </aside>
+
+          <div class="lg:col-span-9 card rounded-2xl p-6 space-y-5 text-xs" x-if="configForm">
+            <!-- Section 1: 基础与品牌 -->
+            <div x-show="configSection === 'brand'" class="space-y-4">
+              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">基础与品牌文案（实时热生效）</h3>
+              <!-- 系统图标上传（Base64 存 DB） -->
+              <div class="flex flex-wrap items-center gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="w-14 h-14 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center shrink-0">
+                  <img :src="configForm.system.icon_base64 || uiConfig.system.icon_base64" alt="系统图标" class="w-full h-full object-cover" />
+                </div>
+                <div class="flex-1 min-w-[200px] space-y-1">
+                  <div class="font-bold text-slate-800">系统品牌图标（Icon · Base64 存入数据库）</div>
+                  <div class="text-[11px] text-slate-500">支持 PNG / SVG / JPG / WebP（≤ 250KB），保存后 /admin 与 /chat 顶部 Logo 及浏览器标签 Favicon 实时同步更新。</div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <input type="file" x-ref="iconFileInput" class="hidden" accept="image/png,image/svg+xml,image/jpeg,image/webp,image/x-icon" @change="handleIconUpload($event)" />
+                  <button type="button" @click="$refs.iconFileInput.click()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold">上传图标</button>
+                  <button type="button" @click="configForm.system.icon_base64 = ''; configDirty = true; showToast('已标记恢复默认图标，点击保存后生效')"
+                          class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700">恢复默认</button>
                 </div>
               </div>
-              <p class="text-slate-300 whitespace-pre-wrap leading-relaxed" x-text="hit.text"></p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">实例标识 (id)</label>
+                  <input type="text" x-model="configForm.system.id" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">品牌名称 (name)</label>
+                  <input type="text" x-model="configForm.system.name" @input="configDirty=true" class="field-input" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-slate-600 font-medium mb-1">副标题 (subtitle)</label>
+                  <input type="text" x-model="configForm.system.subtitle" @input="configDirty=true" class="field-input" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-slate-600 font-medium mb-1">底部免责声明 (disclaimer)</label>
+                  <input type="text" x-model="configForm.system.disclaimer" @input="configDirty=true" class="field-input" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">/chat 欢迎主标题</label>
+                  <input type="text" x-model="configForm.chat_ui.welcome_title" @input="configDirty=true" class="field-input" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">/chat 输入框提示</label>
+                  <input type="text" x-model="configForm.chat_ui.input_placeholder" @input="configDirty=true" class="field-input" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-slate-600 font-medium mb-1">/chat 欢迎副标题</label>
+                  <input type="text" x-model="configForm.chat_ui.welcome_subtitle" @input="configDirty=true" class="field-input" />
+                </div>
+              </div>
+              <div class="space-y-2 pt-2 border-t border-slate-100">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-700">/chat 首页快捷提问卡片</span>
+                  <button @click="configForm.chat_ui.preset_cards.push({title:'',prompt:''}); configDirty=true"
+                          class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-medium">+ 添加卡片</button>
+                </div>
+                <template x-for="(card, idx) in configForm.chat_ui.preset_cards" :key="idx">
+                  <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                    <input type="text" x-model="card.title" @input="configDirty=true" placeholder="卡片标题" class="field-input col-span-4" />
+                    <input type="text" x-model="card.prompt" @input="configDirty=true" placeholder="点击后发送的问题" class="field-input col-span-7" />
+                    <button @click="configForm.chat_ui.preset_cards.splice(idx, 1); configDirty=true" class="col-span-1 text-red-600 hover:text-red-700 font-bold text-center">删</button>
+                  </div>
+                </template>
+              </div>
             </div>
-          </template>
-        </div>
-        <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
-          <div class="text-xs text-slate-400 mb-2">Top-K 重排置信度对比</div>
-          <div id="scoreChart" class="w-full h-44"></div>
-        </div>
-      </div>
-    </section>
 
-    <!-- 账号与会话隔离管理模块 -->
-    <section class="glass-base theme-blue rounded-2xl p-5 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <span class="p-1.5 rounded-lg bg-blue-500/15 border border-blue-400/40 text-blue-300">
-            <i data-lucide="users" class="w-4 h-4"></i>
-          </span>
-          <div>
-            <h2 class="text-sm font-bold text-white">账号管理与权限控制</h2>
-            <p class="text-[11px] text-slate-400">每个账号在 /chat 拥有完全独立的会话历史与个人档案；仅 admin 角色可登录本后台</p>
+            <!-- Section 2: 大模型与检索 -->
+            <div x-show="configSection === 'llm'" class="space-y-5">
+              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">公用 LLM 接入与在线检索参数（实时热生效）</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="sm:col-span-2">
+                  <label class="block text-slate-600 font-medium mb-1">公用 LLM API 地址（OpenAI 兼容，IP:端口）</label>
+                  <div class="flex gap-2">
+                    <input type="text" x-model="configForm.llm.base_url" @input="configDirty=true" placeholder="http://host.docker.internal:8081/v1" class="field-input font-mono flex-1" />
+                    <button @click="testLlmConn()" :disabled="llmTestBusy"
+                            class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0">
+                      <span x-text="llmTestBusy ? '探测中...' : '测试连通性'"></span>
+                    </button>
+                  </div>
+                  <div x-show="llmTestResult" x-cloak class="mt-2 px-3 py-2 rounded-lg text-[11px] border"
+                       :class="llmTestResult?.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'">
+                    <div x-text="llmTestResult?.ok ? `连通成功 (${llmTestResult.latency_ms}ms) · 发现模型 ${llmTestResult.models.length} 个` : llmTestResult?.error"></div>
+                    <div x-show="llmTestResult?.models?.length" class="mt-1.5 flex flex-wrap gap-1.5">
+                      <template x-for="m in (llmTestResult?.models || [])" :key="m">
+                        <button @click="configForm.llm.model_name = m; configDirty=true"
+                                class="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 font-mono hover:bg-emerald-100" x-text="m"></button>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">对话模型名 (model_name)</label>
+                  <input type="text" x-model="configForm.llm.model_name" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">单次推理超时 (秒)</label>
+                  <input type="number" x-model.number="configForm.llm.request_timeout" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100">
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">默认召回 Top-K</label>
+                  <input type="number" min="1" max="20" x-model.number="configForm.retrieval.default_top_k" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">低置信度拒答阈值</label>
+                  <input type="number" step="0.05" min="0" max="1" x-model.number="configForm.retrieval.low_confidence_threshold" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">初筛候选数 (Prefetch)</label>
+                  <input type="number" min="5" max="100" x-model.number="configForm.retrieval.prefetch_limit" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+              </div>
+
+              <!-- 静态 .env 只读摘要 -->
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-700">静态基础设施状态（来自 .env · 只读，修改需重启容器）</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] text-slate-600">
+                  <div>Qdrant: <span class="text-slate-900" x-text="infraReadonly.qdrant_url"></span></div>
+                  <div>Alias: <span class="text-slate-900" x-text="infraReadonly.qdrant_alias"></span></div>
+                  <div>Infinity: <span class="text-slate-900" x-text="infraReadonly.infinity_url"></span></div>
+                  <div>Embed: <span class="text-slate-900" x-text="`${infraReadonly.embedding_model} (${infraReadonly.embedding_dim}d)`"></span></div>
+                  <div class="sm:col-span-2">Reranker: <span class="text-slate-900" x-text="infraReadonly.reranker_model"></span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 3: 🌐 网络数据源（双源并行检索） -->
+            <div x-show="configSection === 'web_search'" class="space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-sm font-bold text-slate-900">🌐 外部权威网络数据源（双源并行检索 · 实时热生效）</h3>
+                <label class="inline-flex items-center gap-2 cursor-pointer font-semibold" :class="configForm.web_search.enabled ? 'text-emerald-700' : 'text-slate-500'">
+                  <input type="checkbox" x-model="configForm.web_search.enabled" @change="configDirty=true" class="rounded text-emerald-600" />
+                  <span x-text="configForm.web_search.enabled ? '已启用联网检索' : '已关闭（纯离线模式）'"></span>
+                </label>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">触发模式 (trigger_mode)</label>
+                  <select x-model="configForm.web_search.trigger_mode" @change="configDirty=true" class="field-input">
+                    <option value="parallel">并行双源（本地知识库 + 权威网站同步检索融合）</option>
+                    <option value="fallback">低置信兜底（仅本地未命中时联网补充）</option>
+                    <option value="manual">对话页手动开关（由用户在 /chat 自行勾选）</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">搜索引擎后端 (provider)</label>
+                  <select x-model="configForm.web_search.provider" @change="configDirty=true" class="field-input">
+                    <option value="searxng">SearXNG（默认 · 免 API Key · 本地自建元搜索容器）</option>
+                    <option value="duckduckgo">DuckDuckGo（免 API Key · 直连公网）</option>
+                    <option value="bocha">Bocha 博查 AI 搜索（国内云 API · 需 Key · 中文优选）</option>
+                    <option value="tavily">Tavily（海外 AI 搜索云 API · 需 Key · 原生白名单）</option>
+                    <option value="serper">Serper（Google 搜索云 API · 需 Key）</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">API Key（DuckDuckGo / SearXNG 可留空，已脱敏保护）</label>
+                  <input type="text" x-model="configForm.web_search.api_key" @input="configDirty=true" placeholder="留空或保持掩码不变" class="field-input font-mono" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">自定义 Endpoint URL（SearXNG 必填，其余可留空）</label>
+                  <input type="text" x-model="configForm.web_search.endpoint_url" @input="configDirty=true" placeholder="默认 http://host.docker.internal:8082" class="field-input font-mono" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">白名单模式</label>
+                  <select x-model="configForm.web_search.domain_mode" @change="configDirty=true" class="field-input">
+                    <option value="strict">严格白名单（仅采信下方权威专业站点，过滤营销号）</option>
+                    <option value="prefer">白名单优先（权威站点置顶，其余补充）</option>
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-slate-600 font-medium mb-1">最大返回条数</label>
+                    <input type="number" min="1" max="10" x-model.number="configForm.web_search.max_results" @input="configDirty=true" class="field-input font-mono" />
+                  </div>
+                  <div>
+                    <label class="block text-slate-600 font-medium mb-1">超时熔断 (秒)</label>
+                    <input type="number" min="2" max="30" x-model.number="configForm.web_search.timeout_seconds" @input="configDirty=true" class="field-input font-mono" />
+                  </div>
+                </div>
+                <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 items-center">
+                  <label class="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input type="checkbox" x-model="configForm.web_search.fetch_page_snippet" @change="configDirty=true" class="rounded text-emerald-600" />
+                    <span>抓取目标网页正文（1 跳清洗）</span>
+                  </label>
+                  <div>
+                    <label class="block text-slate-500 text-[11px] mb-1">单页抓取超时 (秒)</label>
+                    <input type="number" min="1" max="15" step="0.5" x-model.number="configForm.web_search.fetch_timeout_seconds" @input="configDirty=true" class="field-input font-mono" />
+                  </div>
+                  <div>
+                    <label class="block text-slate-500 text-[11px] mb-1">单页最大正文字数</label>
+                    <input type="number" min="300" max="4000" step="100" x-model.number="configForm.web_search.max_snippet_chars" @input="configDirty=true" class="field-input font-mono" />
+                  </div>
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-slate-600 font-medium mb-1">权威专业网站白名单（每行一个域名，如 who.int、aap.org、dxy.cn、docs.python.org）</label>
+                  <textarea rows="4" x-model="webDomainsText" @input="syncWebDomainsFromText()" placeholder="who.int&#10;aap.org&#10;mayoclinic.org&#10;dxy.cn" class="field-input font-mono"></textarea>
+                </div>
+              </div>
+              <!-- 联网测试框 -->
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <div class="font-bold text-slate-700">测试联网检索与白名单过滤</div>
+                <div class="flex gap-2">
+                  <input type="text" x-model="webTestQuery" @keydown.enter="testWebSearch()" placeholder="输入测试检索词，如：婴儿发热护理指南" class="field-input flex-1" />
+                  <button @click="testWebSearch()" :disabled="webTestBusy"
+                          class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0">
+                    <span x-text="webTestBusy ? '搜索中...' : '测试搜索效果'"></span>
+                  </button>
+                </div>
+                <div x-show="webTestResult" x-cloak class="space-y-2">
+                  <div class="text-[11px] font-semibold" :class="webTestResult?.ok ? 'text-emerald-700' : 'text-amber-700'"
+                       x-text="`状态: ${webTestResult?.status} (${webTestResult?.latency_ms}ms) · ${webTestResult?.note}`"></div>
+                  <template x-for="it in (webTestResult?.items || [])" :key="it.url">
+                    <div class="bg-white p-3 rounded-lg border border-slate-200 space-y-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <a :href="it.url" target="_blank" rel="noopener noreferrer" class="font-bold text-blue-700 hover:underline" x-text="`[${it.citation_id}] ${it.title}`"></a>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <span class="px-2 py-0.5 rounded text-[10px] font-medium"
+                                :class="it.fetched_full_text ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-500'"
+                                x-text="it.fetched_full_text ? `正文已提取 · ${(it.snippet||'').length}字` : '短摘要'"></span>
+                          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-mono text-[10px]" x-text="it.domain"></span>
+                        </div>
+                      </div>
+                      <p class="text-slate-600 text-[11px]" x-text="it.snippet"></p>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 4: 智能体提示词 -->
+            <div x-show="configSection === 'prompts'" class="space-y-4">
+              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">智能体系统提示词（实时热生效）</h3>
+              <div>
+                <label class="block text-slate-600 font-medium mb-1">角色定位 (role_instruction)</label>
+                <textarea rows="3" x-model="configForm.prompts.role_instruction" @input="configDirty=true" class="field-input"></textarea>
+              </div>
+              <div>
+                <label class="block text-slate-600 font-medium mb-1">表达风格与业务禁区 (style_instruction)</label>
+                <textarea rows="3" x-model="configForm.prompts.style_instruction" @input="configDirty=true" class="field-input"></textarea>
+              </div>
+              <div>
+                <label class="block text-slate-600 font-medium mb-1">多轮查询改写领域提示 (rewrite_domain_hint)</label>
+                <textarea rows="2" x-model="configForm.prompts.rewrite_domain_hint" @input="configDirty=true" class="field-input"></textarea>
+              </div>
+              <details class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                <summary class="cursor-pointer font-bold text-slate-700">预览运行时最终拼装的 System Prompt 骨架</summary>
+                <pre class="mt-2.5 text-[11px] text-slate-600 whitespace-pre-wrap font-mono leading-relaxed" x-text="previewSystemPrompt()"></pre>
+              </details>
+            </div>
+
+            <!-- Section 5: 安全护栏与意图 -->
+            <div x-show="configSection === 'guardrails'" class="space-y-4">
+              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">安全护栏与寒暄意图（保存前自动校验正则语法）</h3>
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-700">高危红线规则（命中立即置顶警示）</span>
+                  <button @click="configForm.guardrails.red_flag_rules.push({label:'新红线',pattern:'',alert_title:'高风险提示',alert_message:'',must_contain_pattern:''}); configDirty=true"
+                          class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-medium">+ 添加红线</button>
+                </div>
+                <template x-for="(rule, idx) in configForm.guardrails.red_flag_rules" :key="idx">
+                  <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                    <div class="grid grid-cols-12 gap-2">
+                      <input type="text" x-model="rule.label" @input="configDirty=true" placeholder="规则标签" class="field-input col-span-4" />
+                      <input type="text" x-model="rule.alert_title" @input="configDirty=true" placeholder="警示标题" class="field-input col-span-7" />
+                      <button @click="configForm.guardrails.red_flag_rules.splice(idx,1); configDirty=true" class="col-span-1 text-red-600 font-bold">删</button>
+                    </div>
+                    <input type="text" x-model="rule.pattern" @input="configDirty=true" placeholder="触发正则（如 (惊厥|抽搐)）" class="field-input font-mono" />
+                    <input type="text" x-model="rule.alert_message" @input="configDirty=true" placeholder="警示正文内容" class="field-input" />
+                  </div>
+                </template>
+              </div>
+
+              <div class="space-y-2 pt-2 border-t border-slate-100">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-700">输出提醒规则（命中附加合规提醒）</span>
+                  <button @click="configForm.guardrails.output_warning_rules.push({label:'新提醒',pattern:'',alert_title:'合规提醒',alert_message:''}); configDirty=true"
+                          class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-medium">+ 添加提醒</button>
+                </div>
+                <template x-for="(rule, idx) in configForm.guardrails.output_warning_rules" :key="idx">
+                  <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                    <div class="grid grid-cols-12 gap-2">
+                      <input type="text" x-model="rule.label" @input="configDirty=true" placeholder="规则标签" class="field-input col-span-4" />
+                      <input type="text" x-model="rule.alert_title" @input="configDirty=true" placeholder="提醒标题" class="field-input col-span-7" />
+                      <button @click="configForm.guardrails.output_warning_rules.splice(idx,1); configDirty=true" class="col-span-1 text-red-600 font-bold">删</button>
+                    </div>
+                    <input type="text" x-model="rule.pattern" @input="configDirty=true" placeholder="匹配正则" class="field-input font-mono" />
+                    <input type="text" x-model="rule.alert_message" @input="configDirty=true" placeholder="提醒正文" class="field-input" />
+                  </div>
+                </template>
+              </div>
+
+              <!-- 在线正则测试器 -->
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+                <div class="font-bold text-slate-700">在线护栏正则测试</div>
+                <input type="text" x-model="regexTestSample" placeholder="输入一句模拟提问或回答，实时预览命中的红线/提醒规则..." class="field-input" />
+                <div x-show="regexTestSample.trim()" class="text-[11px]" x-text="evaluateRegexTest()"></div>
+              </div>
+            </div>
+
+            <!-- Section 6: 用户档案表单 -->
+            <div x-show="configSection === 'profile'" class="space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-sm font-bold text-slate-900">用户个人档案表单（/chat 跨会话持久生效）</h3>
+                <label class="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                  <input type="checkbox" x-model="configForm.profile_schema.enabled" @change="configDirty=true" class="rounded text-blue-600" />
+                  <span>启用个人档案</span>
+                </label>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">档案标题</label>
+                  <input type="text" x-model="configForm.profile_schema.title" @input="configDirty=true" class="field-input" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">过期提醒天数（0 表示不提醒）</label>
+                  <input type="number" min="0" x-model.number="configForm.profile_schema.stale_days" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+              </div>
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-700">表单字段定义</span>
+                  <button @click="configForm.profile_schema.fields.push({key:'',label:'',type:'text',placeholder:'',options:[]}); configDirty=true"
+                          class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-medium">+ 添加字段</button>
+                </div>
+                <template x-for="(f, idx) in configForm.profile_schema.fields" :key="idx">
+                  <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                    <input type="text" x-model="f.key" @input="configDirty=true" placeholder="字段 key" class="field-input col-span-2 font-mono" />
+                    <input type="text" x-model="f.label" @input="configDirty=true" placeholder="显示名称" class="field-input col-span-3" />
+                    <select x-model="f.type" @change="configDirty=true" class="field-input col-span-2">
+                      <option value="text">文本</option>
+                      <option value="select">下拉单选</option>
+                      <option value="date">日期</option>
+                      <option value="textarea">多行文本</option>
+                    </select>
+                    <input type="text" :value="f.type==='select' ? (f.options||[]).join(',') : (f.placeholder||'')"
+                           @input="if(f.type==='select'){ f.options=$event.target.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean); } else { f.placeholder=$event.target.value; } configDirty=true"
+                           :placeholder="f.type==='select' ? '选项（逗号分隔）' : '输入占位提示'"
+                           class="field-input col-span-4" />
+                    <button @click="configForm.profile_schema.fields.splice(idx,1); configDirty=true" class="col-span-1 text-red-600 font-bold text-center">删</button>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- Section 7: 知识分类与分词 -->
+            <div x-show="configSection === 'taxonomy'" class="space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-sm font-bold text-slate-900">知识分类、分块参数与 jieba 行业词典</h3>
+                <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px]">分类/分块对新入库生效 · 词典实时热重载</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">默认分类名</label>
+                  <input type="text" x-model="configForm.taxonomy.default_category" @input="configDirty=true" class="field-input" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">父分块字数</label>
+                  <input type="number" x-model.number="configForm.retrieval.parent_chunk_size" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">子分块字数</label>
+                  <input type="number" x-model.number="configForm.retrieval.child_chunk_size" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+                <div>
+                  <label class="block text-slate-600 font-medium mb-1">子分块重叠</label>
+                  <input type="number" x-model.number="configForm.retrieval.child_chunk_overlap" @input="configDirty=true" class="field-input font-mono" />
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-700">文档分类关键词规则</span>
+                  <button @click="configForm.taxonomy.categories.push({name:'',keywords:[]}); configDirty=true"
+                          class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-medium">+ 添加分类</button>
+                </div>
+                <template x-for="(cat, idx) in configForm.taxonomy.categories" :key="idx">
+                  <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                    <input type="text" x-model="cat.name" @input="configDirty=true" placeholder="分类名" class="field-input col-span-3" />
+                    <input type="text" :value="(cat.keywords||[]).join(', ')"
+                           @input="cat.keywords=$event.target.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean); configDirty=true"
+                           placeholder="关键词（逗号分隔）" class="field-input col-span-8" />
+                    <button @click="configForm.taxonomy.categories.splice(idx,1); configDirty=true" class="col-span-1 text-red-600 font-bold text-center">删</button>
+                  </div>
+                </template>
+              </div>
+
+              <div>
+                <label class="block text-slate-700 font-bold mb-1">行业补充分词词典（jieba，每行格式：词条 词频 词性，保存即热重载）</label>
+                <textarea rows="5" x-model="configJiebaText" @input="configDirty=true" placeholder="对乙酰氨基酚 1000 n&#10;布洛芬 1000 n" class="field-input font-mono"></textarea>
+              </div>
+            </div>
           </div>
         </div>
-        <button @click="openCreateUserModal()" class="btn-cyan px-3.5 py-1.5 rounded-xl text-xs font-bold text-white">
-          + 新增账号
-        </button>
       </div>
+    </main>
+  </div>
 
-      <div class="max-h-72 overflow-y-auto cyber-scroll rounded-xl border border-slate-800">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-slate-950/90 text-slate-400 sticky top-0">
-            <tr>
-              <th class="px-3.5 py-2.5">用户名</th>
-              <th class="px-3.5 py-2.5">显示名</th>
-              <th class="px-3.5 py-2.5">角色</th>
-              <th class="px-3.5 py-2.5">状态</th>
-              <th class="px-3.5 py-2.5">最近登录</th>
-              <th class="px-3.5 py-2.5 text-right">操作</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-800/80 bg-slate-950/40">
-            <template x-for="u in users" :key="u.id">
-              <tr class="hover:bg-slate-900/60">
-                <td class="px-3.5 py-2.5 font-mono text-cyan-300 font-semibold" x-text="u.username"></td>
-                <td class="px-3.5 py-2.5 text-slate-200" x-text="u.display_name"></td>
-                <td class="px-3.5 py-2.5">
-                  <span class="px-2 py-0.5 rounded text-[11px] font-mono"
-                    :class="u.role === 'admin' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-blue-500/20 text-blue-300 border border-blue-500/40'"
-                    x-text="u.role === 'admin' ? '管理员 (admin)' : '普通成员 (member)'"></span>
-                </td>
-                <td class="px-3.5 py-2.5">
-                  <span class="px-2 py-0.5 rounded text-[11px]"
-                    :class="u.is_active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'"
-                    x-text="u.is_active ? (u.must_change_password ? '待改初密' : '正常') : '已禁用'"></span>
-                </td>
-                <td class="px-3.5 py-2.5 font-mono text-[11px] text-slate-400" x-text="u.last_login_at ? u.last_login_at.slice(0, 19).replace('T', ' ') : '从未登录'"></td>
-                <td class="px-3.5 py-2.5 text-right space-x-1.5 whitespace-nowrap">
-                  <button @click="toggleUserRole(u)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-blue-300">切换角色</button>
-                  <button @click="toggleUserActive(u)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300" x-text="u.is_active ? '禁用' : '启用'"></button>
-                  <button @click="resetUserPassword(u)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300">重置密码</button>
-                  <button x-show="u.id !== currentUser?.id" @click="deleteUser(u)" class="px-2 py-1 rounded bg-red-950/70 hover:bg-red-900/70 text-red-300">删除</button>
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
+  <!-- 历史版本与回滚弹窗 -->
+  <div x-show="historyModalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4" @click.self="historyModalOpen = false">
+    <div class="card rounded-2xl w-full max-w-lg p-5 space-y-4 text-xs">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+        <h3 class="text-sm font-bold text-slate-900">配置历史版本（支持一键回滚）</h3>
+        <button @click="historyModalOpen = false" class="text-slate-400 hover:text-slate-700 text-lg">&times;</button>
       </div>
-    </section>
+      <div class="max-h-72 overflow-y-auto thin-scroll space-y-2">
+        <template x-for="h in configHistory" :key="h.version">
+          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div>
+              <div class="font-bold text-slate-900" x-text="`v${h.version} · ${h.change_summary}`"></div>
+              <div class="text-[11px] text-slate-500 font-mono mt-0.5" x-text="`${h.created_at.slice(0,19).replace('T',' ')} · ${h.updated_by}`"></div>
+            </div>
+            <button x-show="h.version !== configMeta.version" @click="rollbackToVersion(h.version)"
+                    class="px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold">
+              回滚此版
+            </button>
+            <span x-show="h.version === configMeta.version" class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">当前生效</span>
+          </div>
+        </template>
+      </div>
+    </div>
   </div>
 
   <!-- 新增账号弹窗 -->
-  <div x-show="createUserOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @click.self="createUserOpen = false">
-    <div class="glass-base theme-cyan rounded-2xl w-full max-w-md p-5 space-y-4 text-xs">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-bold text-white">新增账号</h3>
-        <button @click="createUserOpen = false" class="text-slate-400 hover:text-white text-lg">&times;</button>
+  <div x-show="createUserOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4" @click.self="createUserOpen = false">
+    <div class="card rounded-2xl w-full max-w-md p-5 space-y-4 text-xs">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+        <h3 class="text-sm font-bold text-slate-900">新增账号</h3>
+        <button @click="createUserOpen = false" class="text-slate-400 hover:text-slate-700 text-lg">&times;</button>
       </div>
       <div class="space-y-3">
         <div>
-          <label class="block text-slate-300 mb-1">用户名（登录用，字母/数字）</label>
-          <input type="text" x-model="newUserForm.username" placeholder="例如：member01" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white" />
+          <label class="block text-slate-700 font-medium mb-1">用户名（登录用，字母/数字）</label>
+          <input type="text" x-model="newUserForm.username" placeholder="例如：member01" class="field-input" />
         </div>
         <div>
-          <label class="block text-slate-300 mb-1">显示名</label>
-          <input type="text" x-model="newUserForm.display_name" placeholder="例如：成员昵称" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white" />
+          <label class="block text-slate-700 font-medium mb-1">显示名</label>
+          <input type="text" x-model="newUserForm.display_name" placeholder="例如：成员昵称" class="field-input" />
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-slate-300 mb-1">初始密码（≥6位）</label>
-            <input type="text" x-model="newUserForm.password" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white" />
+            <label class="block text-slate-700 font-medium mb-1">初始密码（≥6位）</label>
+            <input type="text" x-model="newUserForm.password" class="field-input" />
           </div>
           <div>
-            <label class="block text-slate-300 mb-1">角色</label>
-            <select x-model="newUserForm.role" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white">
+            <label class="block text-slate-700 font-medium mb-1">角色</label>
+            <select x-model="newUserForm.role" class="field-input">
               <option value="member">普通成员 (member)</option>
               <option value="admin">管理员 (admin)</option>
             </select>
           </div>
         </div>
-        <label class="flex items-center gap-2 text-slate-300">
+        <label class="flex items-center gap-2 text-slate-700">
           <input type="checkbox" x-model="newUserForm.must_change_password" />
           <span>要求首次登录时强制修改初始密码</span>
         </label>
       </div>
-      <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
-        <button @click="createUserOpen = false" class="px-3.5 py-1.5 rounded-lg bg-slate-800 text-slate-300">取消</button>
-        <button @click="submitCreateUser()" class="btn-cyan px-4 py-1.5 rounded-lg text-white font-bold">创建账号</button>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button @click="createUserOpen = false" class="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-700">取消</button>
+        <button @click="submitCreateUser()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold">创建账号</button>
       </div>
     </div>
   </div>
@@ -681,12 +1146,18 @@
   <script>
     function adminApp() {
       return {
-        particlesEnabled: true,
+        activeTab: 'overview',
+        chatUrl: `${window.location.protocol}//${window.location.hostname}:8090/`,
+        toastMsg: '',
+        toastType: 'info',
+        _toastTimer: null,
+
         isDragging: false,
         selectedFileName: '',
         uiConfig: {
+          config_version: 1,
           system: { id: 'general', name: '本地智能知识库助手', subtitle: '本地权威循证检索与问答' },
-          admin_ui: { search_placeholder: '输入测试问题验证混合检索与重排效果...' },
+          admin_ui: { title: '知识库管理控制台', search_placeholder: '输入测试问题验证混合检索与重排效果...' },
           categories: [],
           custom_fields: {},
           payload_schema: {},
@@ -712,6 +1183,7 @@
         searchResult: null,
         catChart: null,
         scoreChart: null,
+
         authReady: false,
         authBusy: false,
         authError: '',
@@ -724,9 +1196,45 @@
         newUserForm: { username: '', display_name: '', password: '123456', role: 'member', must_change_password: true },
         _pollStarted: false,
 
+        // 系统配置状态
+        configSection: 'brand',
+        configSections: [
+          { id: 'brand', label: '🏷️ 基础与品牌', tag: '热生效' },
+          { id: 'llm', label: '🤖 大模型与检索', tag: '热生效' },
+          { id: 'web_search', label: '🌐 网络数据源', tag: '热生效' },
+          { id: 'prompts', label: '💬 智能体提示词', tag: '热生效' },
+          { id: 'guardrails', label: '🛡️ 安全护栏与意图', tag: '热生效' },
+          { id: 'profile', label: '📋 用户档案表单', tag: '热生效' },
+          { id: 'taxonomy', label: '📚 知识分类与分词', tag: '新入库' }
+        ],
+        configMeta: { version: 1, updated_by: '', updated_at: '' },
+        configForm: null,
+        configJiebaText: '',
+        webDomainsText: '',
+        infraReadonly: {},
+        configDirty: false,
+        configSaving: false,
+        configError: '',
+        configPresets: [],
+        selectedPresetId: '',
+        historyModalOpen: false,
+        configHistory: [],
+        llmTestBusy: false,
+        llmTestResult: null,
+        webTestQuery: '',
+        webTestBusy: false,
+        webTestResult: null,
+        regexTestSample: '',
+
+        showToast(msg, type = 'info') {
+          this.toastMsg = msg;
+          this.toastType = type;
+          clearTimeout(this._toastTimer);
+          this._toastTimer = setTimeout(() => { this.toastMsg = ''; }, 3600);
+        },
+
         async init() {
           if (typeof lucide !== 'undefined') lucide.createIcons();
-          this.initParticles();
           await this.fetchUiConfig();
           await this.checkAuth();
         },
@@ -743,9 +1251,31 @@
                 custom_fields: cfg.custom_fields || {},
                 categories: cfg.categories || []
               };
-              document.title = `${this.uiConfig.system.name} // NEURAL VECTOR CONSOLE`;
+              document.title = `${this.uiConfig.system.name} · 管理控制台`;
+              this.applyFavicon(this.uiConfig.system.icon_base64);
             }
           } catch {}
+        },
+        applyFavicon(dataUrl) {
+          const el = document.getElementById('dynamic-favicon');
+          if (el && dataUrl) el.href = dataUrl;
+        },
+        handleIconUpload(e) {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          if (file.size > 250 * 1024) {
+            this.showToast('图标文件不能超过 250KB，请压缩后重试', 'error');
+            e.target.value = '';
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            this.configForm.system.icon_base64 = String(reader.result || '');
+            this.configDirty = true;
+            this.showToast('图标已载入，点击「保存并热生效」存入数据库');
+          };
+          reader.readAsDataURL(file);
+          e.target.value = '';
         },
         availableCategories() {
           const set = new Set(this.uiConfig.categories || []);
@@ -785,9 +1315,7 @@
             if (res.ok) {
               const data = await res.json();
               this.currentUser = data.user;
-              if (!this.currentUser.must_change_password) {
-                await this.startDashboard();
-              }
+              if (!this.currentUser.must_change_password) await this.startDashboard();
             } else {
               this.currentUser = null;
             }
@@ -799,11 +1327,11 @@
           }
         },
         async startDashboard() {
-          await Promise.all([this.refreshAll(), this.fetchTelemetry()]);
+          await Promise.all([this.refreshAll(), this.fetchTelemetry(), this.fetchAdminConfig(), this.fetchConfigPresets()]);
           if (!this._pollStarted) {
             this._pollStarted = true;
-            setInterval(() => { if (this.currentUser && !this.currentUser.must_change_password) this.fetchTasks(); }, 2000);
-            setInterval(() => { if (this.currentUser && !this.currentUser.must_change_password) this.fetchTelemetry(); }, 2000);
+            setInterval(() => { if (this.currentUser && !this.currentUser.must_change_password) this.fetchTasks(); }, 2500);
+            setInterval(() => { if (this.currentUser && !this.currentUser.must_change_password && this.activeTab === 'overview') this.fetchTelemetry(); }, 2500);
           }
         },
         async submitLogin() {
@@ -816,15 +1344,10 @@
               body: JSON.stringify(this.loginForm)
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-              this.authError = data.detail || '登录失败';
-              return;
-            }
+            if (!res.ok) { this.authError = data.detail || '登录失败'; return; }
             this.currentUser = data.user;
             this.loginForm.password = '';
-            if (!this.currentUser.must_change_password) {
-              await this.startDashboard();
-            }
+            if (!this.currentUser.must_change_password) await this.startDashboard();
           } catch (e) {
             this.authError = '网络异常: ' + e.message;
           } finally {
@@ -833,27 +1356,15 @@
         },
         async submitChangePassword() {
           this.pwdError = '';
-          if (this.pwdForm.new_password.length < 6) {
-            this.pwdError = '新密码长度至少 6 位';
-            return;
-          }
-          if (this.pwdForm.new_password !== this.pwdForm.confirm_password) {
-            this.pwdError = '两次输入的新密码不一致';
-            return;
-          }
+          if (this.pwdForm.new_password.length < 6) { this.pwdError = '新密码长度至少 6 位'; return; }
+          if (this.pwdForm.new_password !== this.pwdForm.confirm_password) { this.pwdError = '两次输入的新密码不一致'; return; }
           const res = await fetch('/api/v1/admin/auth/change-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              old_password: this.pwdForm.old_password,
-              new_password: this.pwdForm.new_password
-            })
+            body: JSON.stringify({ old_password: this.pwdForm.old_password, new_password: this.pwdForm.new_password })
           });
           const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            this.pwdError = data.detail || '修改密码失败';
-            return;
-          }
+          if (!res.ok) { this.pwdError = data.detail || '修改密码失败'; return; }
           this.currentUser = data.user;
           this.pwdForm = { old_password: '', new_password: '', confirm_password: '' };
           await this.startDashboard();
@@ -863,91 +1374,220 @@
           this.currentUser = null;
           this.users = [];
         },
-        async fetchUsers() {
-          const res = await fetch('/api/v1/admin/users');
+
+        // ---------- 系统配置热管理 ----------
+        async openConfigTab() {
+          this.activeTab = 'config';
+          if (!this.configForm) await this.fetchAdminConfig();
+          if (!this.configPresets.length) await this.fetchConfigPresets();
+        },
+        async fetchAdminConfig() {
+          const res = await fetch('/api/admin/config');
           if (res.ok) {
             const data = await res.json();
-            this.users = data.items || [];
+            this.configMeta = { version: data.version, updated_by: data.updated_by, updated_at: data.updated_at };
+            this.configForm = data.config;
+            this.configJiebaText = data.jieba_dict_text || '';
+            this.webDomainsText = (data.config?.web_search?.allowed_domains || []).join('\n');
+            this.infraReadonly = data.infra_readonly || {};
+            this.configDirty = false;
+            this.configError = '';
           }
+        },
+        async fetchConfigPresets() {
+          const res = await fetch('/api/admin/config/presets');
+          if (res.ok) this.configPresets = await res.json();
+        },
+        syncWebDomainsFromText() {
+          if (!this.configForm) return;
+          this.configForm.web_search.allowed_domains = this.webDomainsText
+            .split(/[\n,;，；\s]+/).map(s => s.trim()).filter(Boolean);
+          this.configDirty = true;
+        },
+        async saveConfig() {
+          if (!this.configForm) return;
+          this.configError = '';
+          this.configSaving = true;
+          try {
+            const res = await fetch('/api/admin/config', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                config: this.configForm,
+                jieba_dict_text: this.configJiebaText,
+                change_summary: '管理员通过 /admin 更新配置'
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              this.configError = data.detail || '保存失败';
+              this.showToast('配置校验未通过，请检查红色提示', 'error');
+              return;
+            }
+            this.configMeta.version = data.version;
+            this.configMeta.updated_at = data.updated_at;
+            this.configForm = data.config;
+            this.configDirty = false;
+            await this.fetchUiConfig();
+            if (data.requires_reindex) {
+              this.showToast(`已热生效 (v${data.version})！注意：分类/分块变更对新入库生效，历史文档请按需全量重刷`, 'warn');
+            } else {
+              this.showToast(`配置已保存并热生效 (v${data.version})，免重启容器`);
+            }
+          } finally {
+            this.configSaving = false;
+          }
+        },
+        async testLlmConn() {
+          this.llmTestBusy = true;
+          this.llmTestResult = null;
+          try {
+            const res = await fetch('/api/admin/config/test-llm', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ base_url: this.configForm.llm.base_url, model_name: this.configForm.llm.model_name })
+            });
+            this.llmTestResult = await res.json();
+          } finally {
+            this.llmTestBusy = false;
+          }
+        },
+        async testWebSearch() {
+          if (!this.webTestQuery.trim()) return this.showToast('请输入测试检索词', 'warn');
+          this.webTestBusy = true;
+          this.webTestResult = null;
+          try {
+            const res = await fetch('/api/admin/config/test-web-search', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ query: this.webTestQuery.trim(), web_search: this.configForm.web_search })
+            });
+            this.webTestResult = await res.json();
+          } finally {
+            this.webTestBusy = false;
+          }
+        },
+        async applySelectedPreset() {
+          if (!this.selectedPresetId) return;
+          if (!confirm(`确认套用场景预设「${this.selectedPresetId}」？（当前 LLM 地址与联网 Key 会自动保留，且可随时回滚）`)) return;
+          const res = await fetch('/api/admin/config/apply-preset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ preset_id: this.selectedPresetId, keep_llm: true, keep_web_search_key: true })
+          });
+          if (res.ok) {
+            await this.fetchAdminConfig();
+            await this.fetchUiConfig();
+            this.showToast(`已套用预设 ${this.selectedPresetId} 并热生效`);
+          }
+        },
+        async openHistoryModal() {
+          const res = await fetch('/api/admin/config/history');
+          if (res.ok) {
+            this.configHistory = await res.json();
+            this.historyModalOpen = true;
+          }
+        },
+        async rollbackToVersion(ver) {
+          if (!confirm(`确认回滚至历史版本 v${ver} 并立即热生效？`)) return;
+          const res = await fetch(`/api/admin/config/rollback/${ver}`, { method: 'POST' });
+          if (res.ok) {
+            this.historyModalOpen = false;
+            await this.fetchAdminConfig();
+            await this.fetchUiConfig();
+            this.showToast(`已回滚至 v${ver} 并热生效`);
+          }
+        },
+        async exportConfigJson() {
+          const res = await fetch('/api/admin/config/export');
+          if (!res.ok) return;
+          const data = await res.json();
+          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `general-kb-config-v${data.source_version}.json`;
+          a.click();
+        },
+        async importConfigJson(e) {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            const parsed = JSON.parse(await file.text());
+            const res = await fetch('/api/admin/config/import', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ config: parsed.config || parsed, jieba_dict_text: parsed.jieba_dict_text ?? null })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) return this.showToast(data.detail || '导入失败', 'error');
+            await this.fetchAdminConfig();
+            await this.fetchUiConfig();
+            this.showToast(`配置包导入成功并热生效 (v${data.version})`);
+          } catch (err) {
+            this.showToast('JSON 解析失败: ' + err.message, 'error');
+          } finally {
+            e.target.value = '';
+          }
+        },
+        previewSystemPrompt() {
+          if (!this.configForm) return '';
+          return `${this.configForm.prompts.role_instruction}\n\n必须严格遵守以下循证工作规范：\n1. 【严格循证】优先以检索证据为依据，严禁凭空编造数据或结论。\n2. 【明确引用】句末使用简洁角标（本地 [L1] / 网络 [W1]）。\n3. 【低置信诚实拒答】未命中直接依据时如实告知。\n\n【表达风格与要求】${this.configForm.prompts.style_instruction}`;
+        },
+        evaluateRegexTest() {
+          const text = this.regexTestSample.trim();
+          if (!text || !this.configForm) return '';
+          const hits = [];
+          for (const r of (this.configForm.guardrails.red_flag_rules || [])) {
+            try { if (r.pattern && new RegExp(r.pattern).test(text)) hits.push(`🚨红线[${r.label}]`); } catch { hits.push(`❌非法正则[${r.label}]`); }
+          }
+          for (const r of (this.configForm.guardrails.output_warning_rules || [])) {
+            try { if (r.pattern && new RegExp(r.pattern).test(text)) hits.push(`⚠️提醒[${r.label}]`); } catch { hits.push(`❌非法正则[${r.label}]`); }
+          }
+          return hits.length ? `命中规则：${hits.join(' · ')}` : '未命中任何安全护栏规则';
+        },
+
+        // ---------- 既有业务方法（完全保全） ----------
+        async fetchUsers() {
+          const res = await fetch('/api/v1/admin/users');
+          if (res.ok) this.users = (await res.json()).items || [];
         },
         openCreateUserModal() {
           this.newUserForm = { username: '', display_name: '', password: '123456', role: 'member', must_change_password: true };
           this.createUserOpen = true;
         },
         async submitCreateUser() {
-          const res = await fetch('/api/v1/admin/users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(this.newUserForm)
-          });
+          const res = await fetch('/api/v1/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.newUserForm) });
           const data = await res.json().catch(() => ({}));
-          if (!res.ok) return alert(data.detail || '创建失败');
+          if (!res.ok) return this.showToast(data.detail || '创建失败', 'error');
           this.createUserOpen = false;
           await this.fetchUsers();
+          this.showToast('账号创建成功');
         },
         async toggleUserRole(u) {
           const nextRole = u.role === 'admin' ? 'member' : 'admin';
           if (!confirm(`确认将「${u.display_name} (${u.username})」角色切换为 ${nextRole}？`)) return;
-          const res = await fetch(`/api/v1/admin/users/${u.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ role: nextRole })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) return alert(data.detail || '操作失败');
+          const res = await fetch(`/api/v1/admin/users/${u.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: nextRole }) });
+          if (!res.ok) return this.showToast('操作失败', 'error');
           await this.fetchUsers();
         },
         async toggleUserActive(u) {
-          const res = await fetch(`/api/v1/admin/users/${u.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ is_active: !u.is_active })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) return alert(data.detail || '操作失败');
+          const res = await fetch(`/api/v1/admin/users/${u.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_active: !u.is_active }) });
+          if (!res.ok) return this.showToast('操作失败', 'error');
           await this.fetchUsers();
         },
         async resetUserPassword(u) {
-          const pwd = prompt(`为「${u.display_name} (${u.username})」输入新初始密码（至少6位，用户下次登录需强制修改）：`, '123456');
+          const pwd = prompt(`为「${u.display_name} (${u.username})」输入新初始密码（至少6位）：`, '123456');
           if (!pwd || !pwd.trim()) return;
-          const res = await fetch(`/api/v1/admin/users/${u.id}/reset-password`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ new_password: pwd.trim(), must_change_password: true })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) return alert(data.detail || '重置失败');
-          alert('密码已重置，对方下次登录将强制修改密码');
+          const res = await fetch(`/api/v1/admin/users/${u.id}/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ new_password: pwd.trim(), must_change_password: true }) });
+          if (!res.ok) return this.showToast('重置失败', 'error');
+          this.showToast('密码已重置，对方下次登录将强制修改密码');
           await this.fetchUsers();
         },
         async deleteUser(u) {
-          if (!confirm(`确认删除账号「${u.display_name} (${u.username})」及其所有独立会话记录？`)) return;
+          if (!confirm(`确认删除账号「${u.display_name} (${u.username})」？`)) return;
           const res = await fetch(`/api/v1/admin/users/${u.id}`, { method: 'DELETE' });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) return alert(data.detail || '删除失败');
+          if (!res.ok) return this.showToast('删除失败', 'error');
           await this.fetchUsers();
-        },
-        async initParticles() {
-          if (typeof tsParticles === 'undefined') return;
-          await tsParticles.load("tsparticles", {
-            fpsLimit: 60,
-            particles: {
-              number: { value: 40, density: { enable: true, area: 900 } },
-              color: { value: ["#22d3ee", "#3b82f6", "#10b981", "#f59e0b"] },
-              links: { enable: true, distance: 135, color: "#38bdf8", opacity: 0.14, width: 1 },
-              move: { enable: true, speed: 0.8 },
-              opacity: { value: 0.35 },
-              size: { value: { min: 1.2, max: 2.5 } }
-            },
-            interactivity: {
-              events: { onHover: { enable: true, mode: "grab" } },
-              modes: { grab: { distance: 145, links: { opacity: 0.45 } } }
-            }
-          });
-        },
-        toggleParticles() {
-          this.particlesEnabled = !this.particlesEnabled;
-          document.getElementById("tsparticles").style.display = this.particlesEnabled ? "block" : "none";
         },
         buildLinePath(arr, maxVal) {
           if (!arr || arr.length === 0) return "M26,46 L236,46";
@@ -961,10 +1601,7 @@
             return `${i === 0 ? 'M' : 'L'}${x},${y}`;
           }).join(' ');
         },
-        buildAreaPath(arr, maxVal) {
-          const line = this.buildLinePath(arr, maxVal);
-          return `${line} L236,46 L26,46 Z`;
-        },
+        buildAreaPath(arr, maxVal) { return `${this.buildLinePath(arr, maxVal)} L236,46 L26,46 Z`; },
         async refreshAll() {
           await Promise.all([this.fetchUiConfig(), this.fetchOverview(), this.fetchDocuments(), this.fetchTasks(), this.fetchUsers()]);
         },
@@ -1000,13 +1637,11 @@
           if (!el || typeof echarts === 'undefined') return;
           if (!this.catChart) this.catChart = echarts.init(el);
           const stats = this.overview.category_stats || {};
-          const colors = ['#22d3ee', '#10b981', '#3b82f6', '#f59e0b', '#38bdf8', '#34d399'];
-          const data = Object.entries(stats).map(([name, value], idx) => ({
-            name, value, itemStyle: { color: colors[idx % colors.length] }
-          }));
+          const colors = ['#2563eb', '#059669', '#4f46e5', '#d97706', '#0891b2', '#e11d48'];
+          const data = Object.entries(stats).map(([name, value], idx) => ({ name, value, itemStyle: { color: colors[idx % colors.length] } }));
           this.catChart.setOption({
             tooltip: { trigger: 'item' },
-            series: [{ type: 'pie', radius: ['55%', '85%'], label: { show: false }, data: data.length ? data : [{ name: '暂无数据', value: 1, itemStyle: { color: '#1e293b' } }] }]
+            series: [{ type: 'pie', radius: ['52%', '84%'], label: { show: false }, data: data.length ? data : [{ name: '暂无数据', value: 1, itemStyle: { color: '#e2e8f0' } }] }]
           });
         },
         renderScoreChart(hits) {
@@ -1015,13 +1650,13 @@
           if (!this.scoreChart) this.scoreChart = echarts.init(el);
           this.scoreChart.setOption({
             grid: { left: 28, right: 12, top: 10, bottom: 20 },
-            xAxis: { type: 'category', data: hits.map((_, i) => `#${i+1}`), axisLabel: { color: '#94a3b8', fontSize: 10 } },
-            yAxis: { type: 'value', max: 1, splitLine: { lineStyle: { color: '#1e293b' } }, axisLabel: { color: '#64748b', fontSize: 9 } },
+            xAxis: { type: 'category', data: hits.map((_, i) => `#${i+1}`), axisLabel: { color: '#475569', fontSize: 10 } },
+            yAxis: { type: 'value', max: 1, splitLine: { lineStyle: { color: '#e2e8f0' } }, axisLabel: { color: '#64748b', fontSize: 9 } },
             series: [{
               type: 'bar', barWidth: '45%',
               data: hits.map(h => ({
                 value: Number(h.score.toFixed(3)),
-                itemStyle: { color: h.score >= 0.5 ? '#10b981' : (h.score >= 0.25 ? '#22d3ee' : '#64748b'), borderRadius: [4, 4, 0, 0] }
+                itemStyle: { color: h.score >= 0.5 ? '#059669' : (h.score >= 0.25 ? '#2563eb' : '#94a3b8'), borderRadius: [4, 4, 0, 0] }
               }))
             }]
           });
@@ -1053,37 +1688,42 @@
         },
         async uploadAndIngest() {
           const file = this.$refs.fileInput.files[0];
-          if (!file) return alert('请先选择或拖拽要上传的文档');
+          if (!file) return this.showToast('请先选择或拖拽要上传的文档', 'warn');
           const fd = new FormData();
           fd.append('file', file);
           if (this.uploadSourceName.trim()) fd.append('source_name', this.uploadSourceName.trim());
           fd.append('auto_ingest', 'true');
           const res = await fetch('/api/v1/admin/upload', { method: 'POST', body: fd });
-          if (!res.ok) return alert('上传失败: ' + await res.text());
+          if (!res.ok) return this.showToast('上传失败: ' + await res.text(), 'error');
           this.$refs.fileInput.value = '';
           this.selectedFileName = '';
+          this.showToast('文档已上传，后台开始解析入库');
           await this.fetchTasks();
         },
         async scanAndIngest() {
           await fetch('/api/v1/admin/ingest', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+          this.showToast('已触发目录扫描入库');
           await this.fetchTasks();
         },
         async replaceDoc(docId) {
           await fetch(`/api/v1/admin/replace/${docId}`, { method: 'POST' });
+          this.showToast('已触发单文档重刷');
           await this.fetchTasks();
         },
         async deleteDoc(docId, source) {
-          if (!confirm(`确认从当前知识库删除「${source}」的所有向量片段？`)) return;
+          if (!confirm(`确认删除「${source}」的所有向量片段？`)) return;
           await fetch(`/api/v1/admin/documents/${docId}`, { method: 'DELETE' });
           await this.refreshAll();
+          this.showToast('已删除文档');
         },
         async triggerReindex() {
-          if (!this.reindexTarget.trim()) return alert('请输入目标 Collection 名称');
+          if (!this.reindexTarget.trim()) return this.showToast('请输入目标 Collection 名称', 'warn');
           await fetch('/api/v1/admin/reindex', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({ target_collection: this.reindexTarget.trim(), auto_switch_alias: this.autoSwitchAlias })
           });
+          this.showToast('已触发全量重刷任务');
           await this.fetchTasks();
         },
         async switchAlias(colName) {
@@ -1094,11 +1734,12 @@
             body: JSON.stringify({ target_collection: colName, delete_old: false })
           });
           await this.refreshAll();
+          this.showToast(`已切换活跃库至 ${colName}`);
         },
         async deleteCollection(colName) {
           if (!confirm(`确认永久删除旧版 Collection「${colName}」？`)) return;
           const res = await fetch(`/api/v1/admin/collections/${colName}`, { method: 'DELETE' });
-          if (!res.ok) return alert('删除失败: ' + await res.text());
+          if (!res.ok) return this.showToast('删除失败', 'error');
           await this.refreshAll();
         },
         async runSearch() {

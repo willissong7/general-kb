@@ -19,18 +19,22 @@ from pydantic import BaseModel, Field
 
 from kb_agent.config import get_agent_settings
 from kb_agent.graph import stream_agent_events
+from kb_agent.runtime_config import RemoteConfigManager
 from kb_agent.storage import AgentStorage
 from kb_common.app_config import get_agent_config, get_system_config
 
 logger = logging.getLogger("kb_agent")
-system_config = get_system_config()
-agent_config = get_agent_config()
 settings = get_agent_settings()
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 AUTH_COOKIE_NAME = "kb_auth_token"
 
 _storage: Optional[AgentStorage] = None
+_config_mgr = RemoteConfigManager(
+    kb_server_root=settings.mcp_server_url.split("/mcp")[0].rstrip("/"),
+    base_settings=settings,
+    ttl_seconds=5.0,
+)
 
 
 class LoginRequest(BaseModel):
@@ -50,6 +54,7 @@ class ChatRequest(BaseModel):
     baby_age: Optional[str] = Field(default=None)
     collection_name: Optional[str] = Field(default=None)
     fast_mode: bool = Field(default=True)
+    enable_web_search: Optional[bool] = Field(default=None)
     truncate_from_message_id: Optional[str] = Field(default=None)
 
 
@@ -81,21 +86,30 @@ def _derive_session_title(query: str) -> str:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize SQLite storage for sessions, messages, and generic user profiles."""
+    """Initialize SQLite storage and sync hot-reloadable config from kb-server."""
     global _storage
+    await _config_mgr.refresh(force=True)
+    live_agent_cfg = _config_mgr.current_agent()
     _storage = AgentStorage(
         settings.agent_db_path,
-        stale_days=agent_config.profile_schema.stale_days,
+        stale_days=live_agent_cfg.profile_schema.stale_days,
     )
     await _storage.initialize()
-    logger.info("Agent SQLite storage ready at %s", settings.agent_db_path)
+    logger.info("Agent SQLite storage ready at %s (config v%d)", settings.agent_db_path, _config_mgr.version)
     yield
     if _storage:
         await _storage.close()
         _storage = None
 
 
-app = FastAPI(title=f"{system_config.name} Agent", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title=f"{_config_mgr.current_system().name} Agent", version="2.1.0", lifespan=lifespan)
+
+
+@app.post("/internal/reload-config", include_in_schema=False)
+async def internal_reload_config() -> dict[str, Any]:
+    """Internal hook called by kb-server after admin saves hot config."""
+    await _config_mgr.refresh(force=True)
+    return {"status": "ok", "version": _config_mgr.version}
 
 
 def _require_storage() -> AgentStorage:
@@ -168,23 +182,40 @@ async def chat_page() -> FileResponse:
 
 @app.get("/api/v1/chat/ui-config")
 async def chat_ui_config() -> dict[str, Any]:
-    """Public (no-auth) branding, chat UI copy, preset cards, and profile schema for /chat."""
+    """Public (no-auth) branding, chat UI copy, preset cards, profile schema, and web search status."""
+    await _config_mgr.refresh()
+    live_sys = _config_mgr.current_system()
+    live_agent = _config_mgr.current_agent()
+    live_ws = _config_mgr.current_web_search()
     return {
-        "system": system_config.model_dump(),
-        "chat_ui": agent_config.chat_ui.model_dump(),
-        "profile_schema": agent_config.profile_schema.model_dump(),
+        "config_version": _config_mgr.version,
+        "system": live_sys.model_dump(),
+        "chat_ui": live_agent.chat_ui.model_dump(),
+        "profile_schema": live_agent.profile_schema.model_dump(),
+        "web_search": {
+            "enabled": live_ws.enabled,
+            "trigger_mode": live_ws.trigger_mode,
+            "provider": live_ws.provider,
+            "allowed_domains": live_ws.allowed_domains,
+            "domain_mode": live_ws.domain_mode,
+        },
     }
 
 
 @app.get("/health")
 async def health() -> dict[str, object]:
-    """Check connectivity to llama.cpp llm-server and kb-server."""
+    """Check connectivity to external shared LLM and kb-server."""
+    await _config_mgr.refresh()
+    live_settings = _config_mgr.current_settings()
+    live_sys = _config_mgr.current_system()
     llm_ok = False
     kb_ok = False
     async with httpx.AsyncClient(timeout=3.0) as client:
         try:
-            llm_root = settings.llm_base_url.removesuffix("/v1")
+            llm_root = live_settings.llm_base_url.rstrip("/").removesuffix("/v1")
             r = await client.get(f"{llm_root}/health")
+            if r.status_code != 200:
+                r = await client.get(f"{live_settings.llm_base_url.rstrip('/')}/models")
             llm_ok = r.status_code == 200
         except Exception:
             pass
@@ -196,10 +227,12 @@ async def health() -> dict[str, object]:
 
     return {
         "status": "ok" if (llm_ok and kb_ok) else "degraded",
-        "instance_id": system_config.id,
+        "instance_id": live_sys.id,
+        "config_version": _config_mgr.version,
         "llm_server": llm_ok,
         "kb_server": kb_ok,
-        "model": settings.llm_model_name,
+        "llm_base_url": live_settings.llm_base_url,
+        "model": live_settings.llm_model_name,
     }
 
 
@@ -278,9 +311,10 @@ async def list_collections(
 
 @app.get("/api/v1/profile")
 async def get_user_profile(user: dict[str, Any] = Depends(require_active_user)) -> dict[str, Any]:
+    await _config_mgr.refresh()
     return await _require_storage().get_profile(
         user["id"],
-        stale_days=agent_config.profile_schema.stale_days,
+        stale_days=_config_mgr.current_agent().profile_schema.stale_days,
     )
 
 
@@ -289,11 +323,12 @@ async def update_user_profile(
     payload: dict[str, Any] = Body(default_factory=dict),
     user: dict[str, Any] = Depends(require_active_user),
 ) -> dict[str, Any]:
+    await _config_mgr.refresh()
     raw_data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
     return await _require_storage().update_profile(
         user_id=user["id"],
         data=raw_data,
-        stale_days=agent_config.profile_schema.stale_days,
+        stale_days=_config_mgr.current_agent().profile_schema.stale_days,
     )
 
 
@@ -413,9 +448,14 @@ async def chat_stream(
 
     user_msg = await storage.add_message(session_id=session_id, role="user", content=req.query)
 
+    await _config_mgr.refresh()
+    live_agent = _config_mgr.current_agent()
+    live_settings = _config_mgr.current_settings()
+    live_ws = _config_mgr.current_web_search()
+
     profile = await storage.get_profile(
         user["id"],
-        stale_days=agent_config.profile_schema.stale_days,
+        stale_days=live_agent.profile_schema.stale_days,
     )
     if req.baby_age is not None:
         pdata = dict(profile.get("data") or {})
@@ -437,8 +477,10 @@ async def chat_stream(
                 query=req.query,
                 history=history,
                 user_profile=profile,
-                settings=settings,
-                agent_config=agent_config,
+                settings=live_settings,
+                agent_config=live_agent,
+                web_search_config=live_ws,
+                enable_web_search=req.enable_web_search,
                 collection_name=req.collection_name or sess.get("collection_name") or None,
                 fast_mode=req.fast_mode,
             ):

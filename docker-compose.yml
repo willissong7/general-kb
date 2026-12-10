@@ -56,8 +56,12 @@ services:
       - QDRANT_URL=http://qdrant:6333
       - INFINITY_URL=http://infinity-models:7997
       - AUTH_DB_PATH=/app/data/server/auth.db
+      - CONFIG_DB_PATH=/app/data/server/app_config.db
       - RAW_DOCS_DIR=/app/data/raw_docs
       - JIEBA_DICT_PATH=/app/config/jieba_dict.txt
+      - KB_AGENT_INTERNAL_URL=http://kb-agent:8090
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./config:/app/config:ro
       - ./data/server:/app/data/server
@@ -87,8 +91,12 @@ services:
       - QDRANT_URL=http://qdrant:6333
       - INFINITY_URL=http://infinity-models:7997
       - AUTH_DB_PATH=/app/data/server/auth.db
+      - CONFIG_DB_PATH=/app/data/server/app_config.db
       - RAW_DOCS_DIR=/app/data/raw_docs
       - JIEBA_DICT_PATH=/app/config/jieba_dict.txt
+      - KB_AGENT_INTERNAL_URL=http://kb-agent:8090
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./config:/app/config:ro
       - ./data/server:/app/data/server
@@ -107,33 +115,35 @@ services:
         condition: service_started
     entrypoint: ["python", "-m", "kb_ingest.cli"]
 
-  llm-server:
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda
-    container_name: general_kb_llm
-    ports:
-      - "8081:8080"
-    volumes:
-      - ./data/models:/models:ro
-    command:
-      - -m
-      - ${LLM_MODEL_PATH:-/models/llm/Qwen/Qwen3-8B-Q4_K_M.gguf}
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8080"
-      - -ngl
-      - "99"
-      - -c
-      - "8192"
-      - --jinja
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-    restart: unless-stopped
+  # === 本地公用 LLM 服务已拆出至独立目录（../local-llm-service/），此处暂注释 ===
+  # 如需随本项目一体化启动，取消下方注释并将 kb-agent 的 LLM_BASE_URL 改为 http://llm-server:8080/v1
+  # llm-server:
+  #   image: ghcr.io/ggml-org/llama.cpp:server-cuda
+  #   container_name: general_kb_llm
+  #   ports:
+  #     - "8081:8080"
+  #   volumes:
+  #     - ./data/models:/models:ro
+  #   command:
+  #     - -m
+  #     - ${LLM_MODEL_PATH:-/models/llm/Qwen/Qwen3-8B-Q4_K_M.gguf}
+  #     - --host
+  #     - 0.0.0.0
+  #     - --port
+  #     - "8080"
+  #     - -ngl
+  #     - "99"
+  #     - -c
+  #     - "8192"
+  #     - --jinja
+  #   deploy:
+  #     resources:
+  #       reservations:
+  #         devices:
+  #           - driver: nvidia
+  #             count: 1
+  #             capabilities: [gpu]
+  #   restart: unless-stopped
 
   kb-agent:
     build:
@@ -145,9 +155,11 @@ services:
     env_file:
       - .env
     environment:
-      - LLM_BASE_URL=http://llm-server:8080/v1
+      - LLM_BASE_URL=${LLM_BASE_URL:-http://host.docker.internal:8081/v1}
       - MCP_SERVER_URL=http://kb-server:8000/mcp/sse
       - AGENT_DB_PATH=/app/data/agent_chat.db
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./config:/app/config:ro
       - ./data/agent:/app/data
@@ -155,6 +167,6 @@ services:
     depends_on:
       kb-server:
         condition: service_started
-      llm-server:
-        condition: service_started
+      # llm-server:
+      #   condition: service_started
     restart: unless-stopped

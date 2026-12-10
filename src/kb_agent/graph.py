@@ -1,5 +1,6 @@
 """Explicit 7-node LangGraph StateGraph with config-driven guardrails & Qdrant schema bridging."""
 
+import asyncio
 import json
 import logging
 from typing import Any, AsyncIterator, Awaitable, Callable, Literal, Optional, TypedDict
@@ -21,7 +22,8 @@ from kb_agent.guards import (
     split_thinking_and_content,
 )
 from kb_agent.prompts import build_rewrite_prompt, build_system_prompt
-from kb_common.app_config import AgentConfig, get_agent_config
+from kb_common.app_config import AgentConfig, WebSearchConfig, get_agent_config
+from kb_common.web_search import WebSearchResult, search_web_sources
 
 logger = logging.getLogger("kb_agent.graph")
 
@@ -50,6 +52,10 @@ class AgentState(TypedDict):
     raw_tool_output: str
     citations: list[dict[str, Any]]
     evidence_text: str
+    web_evidence_text: str
+    web_search_note: str
+    web_citations: list[dict[str, Any]]
+    enable_web_search: bool
     low_confidence: bool
 
     trimmed_messages: list[AnyMessage]
@@ -121,6 +127,7 @@ def build_agent_graph(
     retrieve_fn: RetrieveFn,
     rewrite_llm: Optional[ChatOpenAI] = None,
     agent_config: Optional[AgentConfig] = None,
+    web_search_config: Optional[WebSearchConfig] = None,
 ):
     """Build and compile the explicit 7-node LangGraph StateGraph.
 
@@ -132,6 +139,7 @@ def build_agent_graph(
              -- (pass or circuit breaker) -------> context_budget -> answer_gen -> safety_guard -> END
     """
     cfg = agent_config or get_agent_config()
+    ws_cfg = web_search_config or WebSearchConfig()
     rewriter = rewrite_llm or llm
 
     async def intent_router(state: AgentState) -> dict[str, Any]:
@@ -184,13 +192,53 @@ def build_agent_graph(
         return {"rewritten_query": rewritten, "search_filters": derived_filters}
 
     async def mcp_retrieve(state: AgentState) -> dict[str, Any]:
-        """Node 3: Invoke MCP search tool with progressive CRAG filter relaxation."""
+        """Node 3: Dual-source retrieval (Local MCP Sub-Agent + parallel Web Sub-Agent when enabled)."""
         attempt = state.get("retrieval_attempts", 0) + 1
         search_q = state.get("rewritten_query") or state["query"]
 
         # On CRAG retry #2, relax filters & widen top_k to maximize recall
         effective_filters = (state.get("search_filters") or None) if attempt == 1 else None
         top_k = 5 if attempt == 1 else 8
+
+        should_parallel_web = (
+            attempt == 1
+            and ws_cfg.enabled
+            and (
+                (ws_cfg.trigger_mode == "parallel" and state.get("enable_web_search", True))
+                or (ws_cfg.trigger_mode == "manual" and state.get("enable_web_search", False))
+            )
+        )
+
+        if should_parallel_web:
+            raw_output, web_res = await asyncio.gather(
+                retrieve_fn(
+                    search_q,
+                    state.get("collection_name") or None,
+                    effective_filters,
+                    top_k,
+                ),
+                search_web_sources(search_q, ws_cfg),
+            )
+            web_cits = [
+                {
+                    "index": item.citation_id,
+                    "source_type": "web",
+                    "source": item.domain,
+                    "title": item.title,
+                    "url": item.url,
+                    "chapter": item.title,
+                    "page": item.domain,
+                    "snippet": item.snippet,
+                    "score": None,
+                }
+                for item in web_res.items
+            ]
+            return {
+                "retrieval_attempts": attempt,
+                "raw_tool_output": raw_output,
+                "web_citations": web_cits,
+                "web_search_note": web_res.note,
+            }
 
         raw_output = await retrieve_fn(
             search_q,
@@ -204,24 +252,68 @@ def build_agent_graph(
         }
 
     async def evidence_grader(state: AgentState) -> dict[str, Any]:
-        """Node 4: Parse structured citations, grade confidence, and enforce retry circuit breaker."""
+        """Node 4: Fuse local & web citations, grade confidence, and run fallback web search if configured."""
         raw_text = state.get("raw_tool_output", "")
-        citations = parse_citations_from_tool_output(raw_text)
-        low_conf = is_low_confidence_output(raw_text, citations)
+        local_cits = parse_citations_from_tool_output(raw_text)
+        local_low_conf = is_low_confidence_output(raw_text, local_cits)
 
+        web_cits: list[dict[str, Any]] = list(state.get("web_citations") or [])
+        web_note = state.get("web_search_note") or ""
+
+        # Fallback mode: only call Web Sub-Agent when local retrieval failed on final attempt
+        if (
+            local_low_conf
+            and ws_cfg.enabled
+            and ws_cfg.trigger_mode == "fallback"
+            and state.get("enable_web_search", True)
+            and not web_cits
+            and state.get("retrieval_attempts", 0) >= MAX_RETRIEVAL_ATTEMPTS
+        ):
+            search_q = state.get("rewritten_query") or state["query"]
+            web_res: WebSearchResult = await search_web_sources(search_q, ws_cfg)
+            web_note = web_res.note
+            web_cits = [
+                {
+                    "index": item.citation_id,
+                    "source_type": "web",
+                    "source": item.domain,
+                    "title": item.title,
+                    "url": item.url,
+                    "chapter": item.title,
+                    "page": item.domain,
+                    "snippet": item.snippet,
+                    "score": None,
+                }
+                for item in web_res.items
+            ]
+
+        has_web = len(web_cits) > 0
+        merged_cits: list[dict[str, Any]] = []
+        local_lines: list[str] = []
+        for idx, c in enumerate(local_cits, start=1):
+            label = f"L{idx}" if has_web else str(c.get("index", idx))
+            item = {**c, "index": label, "source_type": "local"}
+            merged_cits.append(item)
+            loc = " | ".join(p for p in [c.get("source", ""), c.get("chapter", ""), c.get("page", "")] if p)
+            local_lines.append(f"[{label}] ({loc})\n{c.get('snippet', '')}")
+
+        web_lines: list[str] = []
+        for wc in web_cits:
+            merged_cits.append(wc)
+            web_lines.append(f"[{wc['index']}] ({wc['source']} | {wc['title']} | {wc['url']})\n{wc['snippet']}")
+
+        effective_low_conf = local_low_conf and not has_web
         retry_reason = ""
-        if low_conf:
+        if effective_low_conf:
             retry_reason = "未命中片段或重排置信度过低"
 
-        evidence_lines: list[str] = []
-        for c in citations:
-            loc = " | ".join(p for p in [c["source"], c["chapter"], c["page"]] if p)
-            evidence_lines.append(f"[{c['index']}] ({loc})\n{c['snippet']}")
-
         return {
-            "citations": citations,
-            "evidence_text": "\n\n".join(evidence_lines),
-            "low_confidence": low_conf,
+            "citations": merged_cits,
+            "web_citations": web_cits,
+            "evidence_text": "\n\n".join(local_lines),
+            "web_evidence_text": "\n\n".join(web_lines),
+            "web_search_note": web_note,
+            "low_confidence": effective_low_conf,
             "retry_reason": retry_reason,
         }
 
@@ -239,6 +331,7 @@ def build_agent_graph(
             is_emergency=state.get("intent") == "high_risk",
             red_flags=state.get("red_flags"),
             evidence_text=state.get("evidence_text", ""),
+            web_evidence_text=state.get("web_evidence_text", ""),
             is_chitchat=state.get("intent") == "chitchat",
             agent_config=cfg,
         )
@@ -431,11 +524,19 @@ async def stream_agent_events(
     baby_profile: Optional[dict[str, Any]] = None,
     settings: AgentSettings,
     agent_config: Optional[AgentConfig] = None,
+    web_search_config: Optional[WebSearchConfig] = None,
+    enable_web_search: Optional[bool] = None,
     collection_name: Optional[str] = None,
     fast_mode: bool = True,
 ) -> AsyncIterator[dict[str, object]]:
-    """Run the 7-node LangGraph StateGraph over MCP SSE and yield structured SSE events."""
+    """Run the LangGraph StateGraph over MCP SSE + optional Web Sub-Agent and yield SSE events."""
     cfg = agent_config or get_agent_config()
+    ws_cfg = web_search_config or WebSearchConfig()
+    effective_web_flag = (
+        enable_web_search
+        if enable_web_search is not None
+        else (ws_cfg.enabled and ws_cfg.trigger_mode != "manual")
+    )
     effective_profile = user_profile if user_profile is not None else (baby_profile or {})
 
     llm = ChatOpenAI(
@@ -481,6 +582,7 @@ async def stream_agent_events(
                 retrieve_fn=_mcp_retrieve_fn,
                 rewrite_llm=rewrite_llm,
                 agent_config=cfg,
+                web_search_config=ws_cfg,
             )
 
             inputs: AgentState = {
@@ -499,6 +601,10 @@ async def stream_agent_events(
                 "raw_tool_output": "",
                 "citations": [],
                 "evidence_text": "",
+                "web_evidence_text": "",
+                "web_search_note": "",
+                "web_citations": [],
+                "enable_web_search": bool(effective_web_flag),
                 "low_confidence": False,
                 "trimmed_messages": [],
                 "thinking": "",
@@ -526,7 +632,11 @@ async def stream_agent_events(
                     labels = {
                         "intent_router": "理解问题与安全预检",
                         "query_rewrite": "上下文理解与检索词改写",
-                        "mcp_retrieve": "检索本地知识库",
+                        "mcp_retrieve": (
+                            "并行检索本地知识库与权威网络"
+                            if (ws_cfg.enabled and effective_web_flag and ws_cfg.trigger_mode in ("parallel", "manual"))
+                            else "检索本地知识库"
+                        ),
                         "evidence_grader": "评估检索证据置信度",
                         "answer_gen": "综合证据生成解答",
                         "safety_guard": "执行安全合规校验",
@@ -574,17 +684,28 @@ async def stream_agent_events(
                     if isinstance(out, dict):
                         cits = out.get("citations") or []
                         low_c = bool(out.get("low_confidence"))
+                        web_note = out.get("web_search_note") or ""
+                        local_cnt = sum(1 for c in cits if c.get("source_type", "local") != "web")
+                        web_cnt = sum(1 for c in cits if c.get("source_type") == "web")
                         last_citations = cits
-                        detail = (
-                            f"命中 {len(cits)} 条高置信参考"
-                            if (cits and not low_c)
-                            else "置信度不足，尝试放宽条件重查或启用保守拒答"
-                        )
+                        if cits and not low_c:
+                            if web_cnt > 0:
+                                detail = f"本地命中 {local_cnt} 条 · 权威网络命中 {web_cnt} 条"
+                            elif web_note and "降级" in web_note:
+                                detail = f"本地命中 {local_cnt} 条（{web_note}）"
+                            else:
+                                detail = f"命中 {local_cnt} 条高置信参考"
+                        else:
+                            detail = (
+                                f"置信度不足（{web_note}）"
+                                if web_note
+                                else "置信度不足，尝试放宽条件重查或启用保守拒答"
+                            )
                         yield {
                             "type": "step",
                             "node": "evidence_grader",
                             "status": "done",
-                            "label": "知识库证据评估",
+                            "label": "双源证据融合评估" if (web_cnt > 0 or ws_cfg.enabled) else "知识库证据评估",
                             "detail": detail,
                         }
                         if cits:
