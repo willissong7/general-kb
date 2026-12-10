@@ -1,0 +1,65 @@
+"""自定义元数据提取插件示例（SPI 契约参考实现）。
+
+使用方式（二期插件自动扫描接入后）：
+    1. 复制本文件并去掉 `.example` 后缀（如 `my_extractor.py`）；
+    2. 继承 `BaseMetadataExtractor` 并实现 `extract(self, chunk_ctx)`；
+    3. 返回的自定义字段将写入 Qdrant Payload 并按 Python 类型自动建索引：
+       - str / list[str] -> KEYWORD
+       - bool            -> BOOL
+       - int             -> INTEGER
+       - float           -> FLOAT
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from kb_common.interfaces import BaseMetadataExtractor
+
+_VERSION_RE = re.compile(r"\bv?(\d+\.\d+(?:\.\d+)?)\b", re.IGNORECASE)
+_URGENT_RE = re.compile(r"(紧急|急症|高危|严禁|P0|致命)")
+
+
+class ExampleDocMetadataExtractor(BaseMetadataExtractor):
+    """示例插件：从技术/业务文档切片中提取版本号、风险标记与内容字数等级。"""
+
+    def extract(self, chunk_ctx: dict[str, Any]) -> dict[str, Any]:
+        text = str(chunk_ctx.get("text") or "")
+        parent_text = str(chunk_ctx.get("parent_text") or "")
+        chapter = str(chunk_ctx.get("chapter") or "")
+        combined = f"{chapter}\n{parent_text or text}"
+
+        # 1. list[str] -> Qdrant KEYWORD 索引（提取提到的版本号，去重保序）
+        versions = list(dict.fromkeys(_VERSION_RE.findall(combined)))
+
+        # 2. bool -> Qdrant BOOL 索引（是否包含高危/紧急警示语句）
+        has_urgent_notice = bool(_URGENT_RE.search(combined))
+
+        # 3. int -> Qdrant INTEGER 索引（父块长度，便于按详略度过滤）
+        content_length = len(parent_text or text)
+
+        result: dict[str, Any] = {
+            "has_urgent_notice": has_urgent_notice,
+            "content_length": content_length,
+        }
+        if versions:
+            result["mentioned_versions"] = versions[:5]
+
+        # 返回值为 None 的键会被底座自动忽略；严禁覆盖系统保留字段（doc_id/node_id/parent_text 等）
+        return result
+
+
+if __name__ == "__main__":
+    # 本地独立自测示例
+    extractor = ExampleDocMetadataExtractor()
+    sample = {
+        "text": "升级到 v2.4.1 前严禁直接删除数据卷。",
+        "parent_text": "升级到 v2.4.1 或 2.5.0 前，严禁直接执行高危清理命令。",
+        "chapter": "第 3 章 生产升级注意事项",
+        "source": "运维手册",
+        "page": 12,
+        "chunk_index": 0,
+        "doc_meta": {},
+    }
+    print(extractor.extract(sample))
