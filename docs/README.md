@@ -32,7 +32,7 @@
   - [产品使用与多端 MCP 接入指南 (`user_guide.md`)](./feat-general-kb-v2/guides/user_guide.md) — `/chat`、`/admin` 热配置教程及多端 MCP 接入
 - **参考示例 (`examples/`)**：
   - [菜谱领域参考配置 (`examples/cooking/`)](./feat-general-kb-v2/examples/cooking/system.yaml)
-- **配置目录说明**：[config/README.md](../config/README.md)
+- **首次配置初始化脚本**：[scripts/common/init_config.py](../scripts/common/init_config.py)
 
 ---
 

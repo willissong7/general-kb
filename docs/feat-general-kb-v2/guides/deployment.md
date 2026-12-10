@@ -38,11 +38,14 @@
 
 ![[scripts/linux/deploy_linux.md]]
 
-### 2.3 配置管理演进：Web 热配置（推荐）与冷启动 YAML
+### 2.3 配置管理：Web 热配置（`app_config.db`）与首次初始化脚本
 
-- **Web 热配置（推荐 · 免改文件、免重启）**：首次启动后，`kb-server` 会自动将 `config/*.yaml` 与 `config/jieba_dict.txt` 导入 **`data/server/app_config.db`** 作为初始版本 `v1`。此后所有品牌文案、系统 Icon、公用 LLM 地址、SearXNG 联网与白名单、提示词、安全护栏、`jieba` 词典、检索参数均在 **`http://localhost:8088/admin` → 系统热配置** 中可视化修改，**实时热生效、支持 20 版一键回滚**。
-- **静态基础设施配置（`.env`）**：仅 Qdrant/Infinity 地址、Embedding/Reranker 模型路径与维度、容器端口等极少数底层参数保留在 `.env` 中（修改后需重启对应容器）。
-- **首次冷启动种子模板（`config/`）**：仅在 `app_config.db` 尚不存在时自动导入一次；详见 [config/README.md](../../../config/README.md)。
+- **动态业务配置（免改文件、免重启）**：全部业务参数持久化在 **`data/server/app_config.db`**，在 **`http://localhost:8088/admin` → 系统热配置** 中可视化修改，**实时热生效、支持 20 版一键回滚**。
+- **首次安装初始化**：可运行初始化脚本按场景预设写入 `app_config.db`（幂等，已存在配置不会覆盖；若不手动执行，`kb-server` 首次启动也会按 `.env` 中的 `INIT_PRESET` 自动初始化）：
+  ```bash
+  python scripts/common/init_config.py --preset general   # 可选: general | parenting | tech_docs
+  ```
+- **静态基础设施配置（`.env`）**：仅 Qdrant/Infinity 地址、Embedding/Reranker 模型路径与维度、容器端口、`INIT_PRESET` 等底层参数保留在 `.env` 中（修改后需重启对应容器）。
 
 ---
 
@@ -89,7 +92,6 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\package_release.ps1
 
 | 路径 | 数据内容 | 备份建议 |
 | :--- | :--- | :--- |
-| `config/*.yaml` & `config/jieba_dict.txt` | 当前实例的领域配置与分词补充词典（不提交至 Git） | 建议纳入私有备份 |
 | `data/server/app_config.db` | 系统动态热配置、自定义 Base64 Icon、`jieba` 词典与最近 20 版历史快照（`kb-server` 独占） | 定期备份，或通过 `/admin` 导出 JSON 配置包 |
 | `data/server/auth.db` | 用户账号、角色权限与登录 Token（`kb-server/auth` 独占） | 定期拷贝备份（先执行 `stop` 再拷贝最佳） |
 | `data/agent/agent_chat.db` | 独立会话历史、消息记录、反馈与通用用户档案 `user_profiles`（`kb-agent` 独占） | 定期拷贝备份（先执行 `stop` 再拷贝最佳） |

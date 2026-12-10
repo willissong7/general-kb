@@ -1,12 +1,8 @@
-"""Component-isolated YAML configuration models and loaders.
+"""Unified Pydantic configuration models and environment-only loaders.
 
-Configuration files under config/ (mounted read-only into containers):
-- config/system.yaml     : Shared brand metadata (kb-server & kb-agent)
-- config/kb_server.yaml  : Storage, Qdrant, Infinity, MCP, taxonomy, /admin UI (kb-server & kb_ingest)
-- config/kb_agent.yaml   : Storage, upstream URLs, profile schema, prompts, intent, guardrails, /chat UI (kb-agent)
-
-Priority: os.environ / .env > config/*.yaml > built-in generic defaults.
-Missing YAML files gracefully fall back to built-in generic defaults.
+All dynamic business/runtime settings are persisted in SQLite (`data/server/app_config.db`)
+and managed visually via `/admin`. Only static infrastructure parameters (Qdrant, Infinity,
+model paths, ports, DB paths) are read from `.env` / environment variables.
 """
 
 from functools import lru_cache
@@ -16,7 +12,6 @@ import re
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
-import yaml
 
 DEFAULT_EMBED_QUERY_INSTRUCTION = (
     "Instruct: Given a user question, retrieve relevant passages from the knowledge base.\nQuery: "
@@ -25,22 +20,6 @@ DEFAULT_EMBED_QUERY_INSTRUCTION = (
 _DEFAULT_CHITCHAT_PATTERNS = [
     r"^(你好|您好|嗨|hi|hello|在吗|早上好|晚上好|下午好|谢谢|感谢|多谢|再见|拜拜|你是谁|你能做什么|介绍一下你自己)[！!。.~～\s]*$"
 ]
-
-
-def resolve_config_dir(config_dir: Optional[Path] = None) -> Path:
-    """Resolve the active config/ directory path."""
-    if config_dir is not None:
-        return Path(config_dir)
-    env_dir = os.getenv("KB_CONFIG_DIR", "").strip()
-    if env_dir:
-        return Path(env_dir)
-    docker_dir = Path("/app/config")
-    if docker_dir.is_dir():
-        return docker_dir
-    repo_dir = Path(__file__).resolve().parents[2] / "config"
-    if repo_dir.is_dir():
-        return repo_dir
-    return Path("config")
 
 
 def _parse_dotenv_file(dotenv_path: Path) -> dict[str, str]:
@@ -71,18 +50,6 @@ def _get_env_value(key: str, dotenv_values: dict[str, str]) -> Optional[str]:
     if dval is not None and dval.strip() != "":
         return dval.strip()
     return None
-
-
-def _load_yaml_dict(path: Path) -> dict[str, Any]:
-    """Load a YAML mapping from path; return empty dict if missing or empty."""
-    if not path.is_file():
-        return {}
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict):
-        raise ValueError(f"配置文件 {path} 顶层必须是 YAML 映射（key: value）")
-    return raw
 
 
 # ---------- 1. SystemConfig (config/system.yaml) ----------
@@ -157,7 +124,7 @@ class SystemConfig(BaseModel):
 class ServerStorageConfig(BaseModel):
     auth_db_path: str = "/app/data/server/auth.db"
     raw_docs_dir: str = "/app/data/raw_docs"
-    jieba_dict_path: str = "/app/config/jieba_dict.txt"
+    jieba_dict_path: str = "/app/data/server/runtime_jieba_dict.txt"
 
 
 class QdrantConfig(BaseModel):
@@ -590,26 +557,21 @@ class UnifiedDynamicConfig(BaseModel):
         return data
 
 
-# ---------- Loaders ----------
+# ---------- Loaders (Environment + Built-in Defaults Only; No YAML) ----------
 
 
-def load_system_config(config_dir: Optional[Path] = None) -> SystemConfig:
-    """Load config/system.yaml with graceful fallback to generic defaults."""
-    base = resolve_config_dir(config_dir)
-    data = _load_yaml_dict(base / "system.yaml")
-    return SystemConfig.model_validate(data)
+def load_system_config() -> SystemConfig:
+    """Return built-in default SystemConfig (runtime values come from app_config.db)."""
+    return SystemConfig()
 
 
 def load_server_config(
-    config_dir: Optional[Path] = None,
     *,
     load_dotenv_file: bool = True,
     dotenv_path: Optional[Path] = None,
 ) -> ServerConfig:
-    """Load config/kb_server.yaml and apply .env / os.environ overrides."""
-    base = resolve_config_dir(config_dir)
-    data = _load_yaml_dict(base / "kb_server.yaml")
-    cfg = ServerConfig.model_validate(data)
+    """Build ServerConfig from built-in defaults and .env / os.environ overrides."""
+    cfg = ServerConfig()
 
     dotenv_vals = (
         _parse_dotenv_file(dotenv_path or (Path.cwd() / ".env"))
@@ -621,10 +583,7 @@ def load_server_config(
         cfg.storage.auth_db_path = val
     if val := _get_env_value("RAW_DOCS_DIR", dotenv_vals):
         cfg.storage.raw_docs_dir = val
-    if val := (
-        _get_env_value("JIEBA_DICT_PATH", dotenv_vals)
-        or _get_env_value("PEDIATRIC_DICT_PATH", dotenv_vals)
-    ):
+    if val := _get_env_value("JIEBA_DICT_PATH", dotenv_vals):
         cfg.storage.jieba_dict_path = val
 
     if val := _get_env_value("QDRANT_URL", dotenv_vals):
@@ -642,20 +601,21 @@ def load_server_config(
         cfg.infinity.url = val
     if val := _get_env_value("QUERY_INSTRUCTION", dotenv_vals):
         cfg.embed_query_instruction = val
+    if val := _get_env_value("MCP_SERVER_NAME", dotenv_vals):
+        cfg.mcp.server_name = val
+    if val := _get_env_value("MCP_SEARCH_TOOL_NAME", dotenv_vals):
+        cfg.mcp.search_tool_name = val
 
     return cfg
 
 
 def load_agent_config(
-    config_dir: Optional[Path] = None,
     *,
     load_dotenv_file: bool = True,
     dotenv_path: Optional[Path] = None,
 ) -> AgentConfig:
-    """Load config/kb_agent.yaml and apply .env / os.environ overrides."""
-    base = resolve_config_dir(config_dir)
-    data = _load_yaml_dict(base / "kb_agent.yaml")
-    cfg = AgentConfig.model_validate(data)
+    """Build AgentConfig from built-in defaults and .env / os.environ overrides."""
+    cfg = AgentConfig()
 
     dotenv_vals = (
         _parse_dotenv_file(dotenv_path or (Path.cwd() / ".env"))

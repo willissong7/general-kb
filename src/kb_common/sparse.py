@@ -6,7 +6,7 @@ import re
 import zlib
 import jieba
 
-from kb_common.app_config import get_server_config, resolve_config_dir
+from kb_common.app_config import get_server_config
 
 _STOPWORDS = frozenset({
     "的", "了", "在", "是", "我", "有", "和", "就", "不", "人", "都", "一", "一个",
@@ -41,7 +41,8 @@ def load_jieba_dict(dict_path: Path | None = None) -> None:
                 repo_root = Path(__file__).resolve().parents[2]
                 candidates.append(repo_root / norm[len("/app/"):])
         else:
-            candidates.append(resolve_config_dir() / "jieba_dict.txt")
+            candidates.append(Path("/app/data/server/runtime_jieba_dict.txt"))
+            candidates.append(Path.cwd() / "data" / "server" / "runtime_jieba_dict.txt")
 
     for path in candidates:
         if path.is_file() and path.stat().st_size > 0:

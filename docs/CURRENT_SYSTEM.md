@@ -19,7 +19,7 @@
 | **热配置与双源检索** | [热配置与双源检索架构设计 (`feat-admin-hot-config/design.md`)](./feat-admin-hot-config/architecture/design.md) | `app_config.db` 20 版回滚、浅色 `/admin` 7 分组热配置、Base64 Icon、SearXNG + 1 跳网页正文抓取 |
 | **热配置需求与任务** | [需求文档 (`requirements.md`)](./feat-admin-hot-config/product/requirements.md) · [任务清单 (`tasks.md`)](./feat-admin-hot-config/architecture/tasks.md) | Stage 1 ~ Stage 6 需求与全量验收记录 |
 | **领域解耦设计** | [领域解耦与配置架构设计 (`design.md`)](./feat-general-kb-v2/architecture/design.md) | Qdrant `payload_schema` SSOT、自定义标签器、声明式护栏与 SPI 预留 |
-| **配置手册** | [配置文件说明手册 (`config/README.md`)](../config/README.md) | Web 热配置、`app_config.db` 与冷启动 YAML 种子优先级说明 |
+| **首次配置初始化** | [配置初始化脚本 (`scripts/common/init_config.py`)](../scripts/common/init_config.py) | 首次安装从内置预设初始化 `app_config.db`（零 YAML 配置文件） |
 | **产品需求与规范** | [v2.0 需求规格 (`requirements.md`)](./feat-general-kb-v2/product/requirements.md) · [UI/UX 规范 (`ui_design.md`)](./feat-general-kb-v2/product/ui_design.md) | 通用化功能规格与双端浅色 UI/UX 规范 |
 | **部署运维** | [跨平台部署与运维手册 (`deployment.md`)](./feat-general-kb-v2/guides/deployment.md) | 4+2 服务部署、模型选型、WSL2 显存与 SearXNG 排障 |
 | **使用与接入** | [产品使用与多端 MCP 接入指南 (`user_guide.md`)](./feat-general-kb-v2/guides/user_guide.md) | 双端操作教程、`/admin` 热配置与多端 MCP 接入配置 |

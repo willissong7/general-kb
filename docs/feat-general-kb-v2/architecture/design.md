@@ -1,7 +1,7 @@
 # 通用本地知识库与智能体系统（v2.0）领域解耦与配置架构设计
 
 > **分支版本**：`feat/general-kb-v2`（结合 `feat-admin-hot-config` 已演进至 Web 热配置中心与双源检索；热配置协议与 1 跳网页正文抓取详见 [feat-admin-hot-config/architecture/design.md](../../feat-admin-hot-config/architecture/design.md)）  
-> **设计原则**：通用底座下沉、领域个性上移；**单实例专注单领域**（多领域通过部署多套独立实例实现，不在单实例内强耦合多领域路由）；**动态业务配置统一收口至 `/admin` 与 `app_config.db`**（`config/*.yaml` 仅作首次冷启动 Seed 模板），并以 **Qdrant 自身 `payload_schema` 为自定义字段唯一事实来源（SSOT）**。
+> **设计原则**：通用底座下沉、领域个性上移；**单实例专注单领域**（多领域通过部署多套独立实例实现，不在单实例内强耦合多领域路由）；**彻底去除静态 YAML 业务配置**，动态业务配置统一收口至 `/admin` 与 `app_config.db`（首次安装由 `scripts/common/init_config.py` 从内置预设初始化），并以 **Qdrant 自身 `payload_schema` 为自定义字段唯一事实来源（SSOT）**。
 
 ---
 
@@ -15,9 +15,9 @@
 ### 1.2 单实例单领域与根目录职责边界（硬约束）
 - **一套运行环境只专注一个领域**：系统内部不设多领域路由，也不在仓库中堆积 `domains/parenting`、`domains/cooking` 等多领域代码目录。
 - **多领域扩展方式**：如需同时运营“育儿”与“研发文档”两个知识库，分别部署两套独立实例（独立端口、独立 `data/` 卷），共用同一套 `local-llm-service` 与 `local-searxng-service`。
-- **根目录四分离规范**：
+- **根目录职责边界**：
   ```text
-  config/                        # 首次冷启动 Seed 模板（仅 *.example.yaml 与可选 jieba_dict.txt，不放可执行代码）
+  scripts/common/init_config.py  # 首次安装配置初始化脚本（从内置场景预设写入 app_config.db）
   plugins/                       # [二期预留] 可执行 SPI 插件（按宿主模块分目录，热插拔）
   └── kb_ingest/
       └── extractors/            # 继承 BaseMetadataExtractor 的 *.py 实现类
@@ -36,7 +36,7 @@
 | **`age_stage`（月龄段）** | 1. **入库 (`chunker.py`)**：正则扫描父切片自动打标写入 Qdrant Payload<br>2. **存储 (`qdrant_admin.py`)**：为 `age_stage` 建 `KEYWORD` 索引<br>3. **检索 (`retrieval.py`)**：按 `IN [目标月龄, "通用"]` 过滤<br>4. **Agent (`graph.py`)**：从用户档案推导过滤条件传给 MCP<br>5. **前端 (`admin.html` / `chat.html`)**：筛选与徽章展示 | **彻底移除 `age_stage` 硬编码**：<br>- **写入侧（`/admin` → `taxonomy.custom_taggers`）**：配置化正则打标写入 Qdrant 并自动建 `KEYWORD` 索引（天然兼容外部程序直写，二期预留 `plugins/kb_ingest/extractors/` SPI 插件）；零自定义字段亦可开箱即用<br>- **发现与查询侧**：`kb-server` 直接读取 Qdrant 原生 `payload_schema` 为唯一事实来源，通过 `get_kb_schema()` 暴露给 Agent，并在 `search_kb` 提供通用 `filters: dict` 透传 |
 | **`category`（主题分类）** | 入库归类写入 Qdrant `category`、`/admin` 环形图统计与筛选 | 抽象为 **`taxonomy.categories`**（`default_category` + `{name, keywords[]}`），在 `/admin` 在线维护 |
 | **`baby_profiles`（宝宝档案）** | 按 `user_id` 存个人画像、30 天过期提醒、注入 Prompt 与检索过滤 | 抽象为 **`profile_schema` + SQLite `user_profiles(user_id, data_json, updated_at)`**；法律/技术文档库设 `enabled: false` 自动隐藏 |
-| **`pediatric_dict.txt`（专业词典）** | 加载至 `jieba` 提升领域专词的 BM25 稀疏切词精度 | 收口至 `app_config.db` 并在 `/admin` 在线热重载（`config/jieba_dict.txt` 仅作首次冷启动 Seed） |
+| **`pediatric_dict.txt`（专业词典）** | 加载至 `jieba` 提升领域专词的 BM25 稀疏切词精度 | 收口至 `app_config.db`（由内置预设初始化，并在 `/admin` 在线热重载） |
 | **Agent 与向量提示词** | 角色定位、回答风格、查询改写指令、Embedding 检索前缀 | Agent 提示词归 `/admin` → `prompts`（底层只留通用循证与双源融合骨架）；Embedding 前缀内置通用默认值 |
 | **安全护栏与意图分诊** | 寒暄分流、高危红旗预检、输出提醒卡 | 抽象为 **`intent.chitchat_patterns`** + **`guardrails.red_flag_rules` / `output_warning_rules`**（纯文本正则，`/admin` 内置沙箱实时测试，低风险领域留空 `[]` 关闭） |
 | **Qdrant 与 MCP 命名** | 向量库别名、初始集合名、FastMCP 服务名与检索工具名 | 静态底层连接（Qdrant/Infinity/模型路径）归 `.env`；`kb-agent` 通过 `get_kb_schema()` 动态发现检索工具名 |
@@ -53,7 +53,7 @@
 | **静态基础设施层** | `.env` | Qdrant / Infinity 地址、Embedding & Reranker 模型路径与维度、容器端口、`QDRANT_API_KEY` | 启动期读取（修改需重启容器） |
 | **动态业务与运行层** | `data/server/app_config.db`（`UnifiedDynamicConfig`） | 品牌与 Base64 Icon、公用 LLM 地址/模型、网络数据源（默认 SearXNG + 1 跳正文抓取 + 域名白名单）、检索与分块参数、文档分类与 `custom_taggers`、`jieba` 词典、提示词、安全护栏、个人档案表单、`/chat` 快捷卡片 | **`/admin` 保存即热生效**（`kb-server` 热刷新并 `POST /internal/reload-config` 推送至 `kb-agent`；支持 3 套场景预设、20 版历史回滚、JSON 导入导出） |
 
-> `config/*.yaml` 与 `config/jieba_dict.txt` 仅在首次冷启动且 `app_config.db` 尚不存在时自动导入作为初始 `v1` 种子；优先级与字段细则参见 [config/README.md](../../../config/README.md) 与 [feat-admin-hot-config/architecture/design.md](../../feat-admin-hot-config/architecture/design.md)。
+> 首次安装可执行 `python scripts/common/init_config.py --preset general|parenting|tech_docs` 初始化 `app_config.db`（不手动执行时，`kb-server` 首次启动也会按 `.env` 中的 `INIT_PRESET` 自动初始化）；字段细则参见 [feat-admin-hot-config/architecture/design.md](../../feat-admin-hot-config/architecture/design.md)。
 
 ### 跨行业零代码适配矩阵（同一套代码底座）
 
@@ -180,4 +180,4 @@ flowchart TD
 - 存量 Qdrant 向量库（`parenting_kb_v1`）、`auth.db`、`agent_chat.db` 零损失兼容；
 - 既有 `age_stage`、`category` Payload 字段由 Qdrant `payload_schema` 自动感知，无需重刷；
 - 旧 `baby_profiles` 表在启动时自动幂等迁移为通用 `user_profiles(user_id, data_json, updated_at)`；
-- 首次启动时 `config/*.yaml` 与 `config/jieba_dict.txt` 自动导入 `app_config.db` 作为 `v1` 初始版本。
+- 首次安装可通过 `python scripts/common/init_config.py --preset parenting` 初始化育儿预设至 `app_config.db`。

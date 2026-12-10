@@ -1,4 +1,4 @@
-"""Unified application settings combining ServerConfig YAML and environment variables."""
+"""Unified application settings combining built-in defaults and environment variables."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     auth_db_path: Path = Path("/app/data/server/auth.db")
     config_db_path: Path = Path("/app/data/server/app_config.db")
     raw_docs_dir: Path = Path("/app/data/raw_docs")
-    jieba_dict_path: Path = Path("/app/config/jieba_dict.txt")
+    jieba_dict_path: Path = Path("/app/data/server/runtime_jieba_dict.txt")
     embed_batch_size: int = 32
     request_timeout: float = 120.0
 

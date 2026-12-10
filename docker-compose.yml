@@ -58,12 +58,11 @@ services:
       - AUTH_DB_PATH=/app/data/server/auth.db
       - CONFIG_DB_PATH=/app/data/server/app_config.db
       - RAW_DOCS_DIR=/app/data/raw_docs
-      - JIEBA_DICT_PATH=/app/config/jieba_dict.txt
+      - INIT_PRESET=${INIT_PRESET:-general}
       - KB_AGENT_INTERNAL_URL=http://kb-agent:8090
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./config:/app/config:ro
       - ./data/server:/app/data/server
       - ./data/raw_docs:/app/data/raw_docs
     deploy:
@@ -93,12 +92,11 @@ services:
       - AUTH_DB_PATH=/app/data/server/auth.db
       - CONFIG_DB_PATH=/app/data/server/app_config.db
       - RAW_DOCS_DIR=/app/data/raw_docs
-      - JIEBA_DICT_PATH=/app/config/jieba_dict.txt
+      - INIT_PRESET=${INIT_PRESET:-general}
       - KB_AGENT_INTERNAL_URL=http://kb-agent:8090
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./config:/app/config:ro
       - ./data/server:/app/data/server
       - ./data/raw_docs:/app/data/raw_docs
     deploy:
@@ -161,7 +159,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./config:/app/config:ro
       - ./data/agent:/app/data
     command: ["uvicorn", "kb_agent.main:app", "--host", "0.0.0.0", "--port", "8090"]
     depends_on:

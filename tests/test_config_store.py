@@ -1,4 +1,4 @@
-"""Unit tests for Stage 1: UnifiedDynamicConfig, ConfigStore, YAML seeding, and presets."""
+"""Unit tests for UnifiedDynamicConfig, ConfigStore, built-in preset init, and rollback."""
 
 from __future__ import annotations
 
@@ -12,27 +12,19 @@ from kb_common.config_store import ConfigStore
 
 
 @pytest.mark.asyncio
-async def test_bootstrap_seeds_from_yaml_and_jieba(tmp_path: Path):
-    cfg_dir = tmp_path / "config"
-    cfg_dir.mkdir()
-    (cfg_dir / "system.yaml").write_text(
-        'id: "demo"\nname: "测试知识库"\nsubtitle: "测试副标题"\n',
-        encoding="utf-8",
-    )
-    (cfg_dir / "kb_agent.yaml").write_text(
-        'prompts:\n  role_instruction: "自定义角色"\n',
-        encoding="utf-8",
-    )
-    (cfg_dir / "jieba_dict.txt").write_text("自定义词条 999 n\n", encoding="utf-8")
-
+async def test_initialize_from_builtin_preset(tmp_path: Path):
     store = ConfigStore(tmp_path / "app_config.db")
-    snap = await store.initialize(config_dir=cfg_dir, llm_base_url="http://10.0.0.5:8081/v1")
+    snap = await store.initialize(preset_id="parenting", llm_base_url="http://10.0.0.5:8081/v1")
     try:
         assert snap.version == 1
-        assert snap.config.system.name == "测试知识库"
-        assert snap.config.prompts.role_instruction == "自定义角色"
+        assert snap.config.system.id == "parenting"
+        assert snap.config.system.name == "育儿智能助手"
         assert snap.config.llm.base_url == "http://10.0.0.5:8081/v1"
-        assert "自定义词条" in snap.jieba_dict_text
+        assert "对乙酰氨基酚" in snap.jieba_dict_text
+        # Re-initializing an existing DB is idempotent (must not overwrite)
+        snap_again = await store.initialize(preset_id="tech_docs")
+        assert snap_again.version == 1
+        assert snap_again.config.system.id == "parenting"
     finally:
         await store.close()
 
@@ -40,7 +32,7 @@ async def test_bootstrap_seeds_from_yaml_and_jieba(tmp_path: Path):
 @pytest.mark.asyncio
 async def test_save_preserves_masked_secret_and_supports_rollback(tmp_path: Path):
     store = ConfigStore(tmp_path / "app_config.db")
-    snap1 = await store.initialize(config_dir=tmp_path / "empty_cfg")
+    snap1 = await store.initialize(preset_id="general")
     try:
         # Save real API key
         cfg2 = snap1.config.model_dump(mode="json")

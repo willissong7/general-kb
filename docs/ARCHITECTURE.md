@@ -8,10 +8,9 @@
 
 | 目录 | 职责说明 |
 | :--- | :--- |
-| `config/` | 当前实例的纯静态配置文件（`README.md` + `*.example.yaml` 模板入库；生产 `*.yaml` 与 `jieba_dict.txt` 不入库，只读挂载至容器） |
 | `src/` | 全部 Python 业务源码，按 4 个限界域拆分为 `kb_common` / `kb_ingest` / `kb_server`（含独立认证子包 `auth/`） / `kb_agent` |
 | `tests/` | 全部 `pytest` 单元测试与集成测试（`pyproject.toml` 锁定 `testpaths = ["tests"]`） |
-| `scripts/` | 跨平台运维、部署、模型下载与打包脚本，按 `common/`、`windows/`、`linux/` 分组 |
+| `scripts/` | 跨平台运维、部署、首次配置初始化（`init_config.py`）、模型下载与打包脚本，按 `common/`、`windows/`、`linux/` 分组 |
 | `docs/` | 按版本/分支隔离的文档中心（如 `parenting-kb-v1/`、`feat-general-kb-v2/`），每个版本目录内部统一分为 `product/`、`architecture/`、`guides/` |
 | `data/` | 本地运行时持久化数据与资产（除 `.gitkeep` 外均被 `.gitignore` 排除） |
 | `dist/` | `package_release.ps1` 生成的干净源码分发压缩包产物目录（不入 Git） |

@@ -1,5 +1,0 @@
-# config/system.yaml — 实例公共名片（kb-server & kb-agent 共享）
-id: "general"
-name: "本地智能知识库助手"
-subtitle: "本地权威循证检索与问答"
-disclaimer: "回答基于本地知识库生成，仅供辅助参考。"

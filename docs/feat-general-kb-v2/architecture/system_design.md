@@ -13,7 +13,7 @@
 | :--- | :--- | :--- | :---: | :--- |
 | **稠密向量化** | `Qwen/Qwen3-Embedding-0.6B` | `infinity-models` (`:7997`) | ~3.5~4.2 GB（双模型合计） | `1024` 维 Cosine，支持 `.env` 切换 `4B` |
 | **交叉编码重排** | `BAAI/bge-reranker-v2-m3` | `infinity-models` (`:7997`) | 计入上项 | Top-30 候选精排输出 Top-5，低置信阈值可在 `/admin` 热调（默认 `0.25`） |
-| **稀疏词法检索** | `jieba` + 热重载行业词典 + Qdrant IDF | `kb-server` / `qdrant` (CPU) | 0 GB | 词典存 `app_config.db`（`/admin` 保存即热重载）；`config/jieba_dict.txt` 仅作首次冷启动 Seed |
+| **稀疏词法检索** | `jieba` + 热重载行业词典 + Qdrant IDF | `kb-server` / `qdrant` (CPU) | 0 GB | 词典存 `app_config.db`（首次由内置预设初始化，`/admin` 保存即热重载） |
 | **公用量化大模型** | `Qwen3-8B-Q4_K_M.gguf` *(独立公用)* | `local-llm-service` (`llama.cpp:server-cuda`, `:8081`) | ~7.0~8.4 GB | `8192` 上下文、`--jinja`、支持 `/no_think`；`/admin` 可实时切换任意 OpenAI 兼容接口（严禁引入 Ollama） |
 | **公用元搜索引擎** | SearXNG（Bing/Baidu/Wiki/PubMed/GitHub）*(独立公用)* | `local-searxng-service` (`:8082`) | 0 GB（CPU 0.1~1c / RAM 100M~256M） | 免 Key、开启 `format=json`；配合 `kb-agent` 内置 1 跳网页正文安全抓取清洗器 |
 
@@ -40,12 +40,8 @@
 ### 2.2 源码与配置目录职责边界
 
 ```text
-config/                  # 首次冷启动 Seed 模板（./config:/app/config:ro，app_config.db 建成后以数据库热配置为准）
-├── README.md            # 配置文件说明手册与热配置演进说明
-├── system.example.yaml  # 全局公共名片模板（id / name / subtitle / disclaimer）
-├── kb_server.example.yaml # kb-server & kb_ingest 冷启动种子模板
-├── kb_agent.example.yaml  # kb-agent 冷启动种子模板
-└── jieba_dict.txt       # [可选] 首次冷启动自动导入 app_config.db 的 jieba 补充词典
+scripts/common/
+└── init_config.py       # 首次安装初始化脚本（从内置场景预设幂等初始化 data/server/app_config.db）
 
 src/
 ├── kb_common/           # UnifiedDynamicConfig、ConfigStore (app_config.db)、config_presets、web_search (5 引擎 + 1 跳正文抓取)、Sparse 热重载、Qdrant 别名与自省
@@ -62,7 +58,7 @@ src/
 ## 3. 混合检索与向量库精细化设计（Qdrant + LlamaIndex）
 
 ### 3.1 Collection Alias 蓝绿零停机重刷
-- 在线服务面向 `kb_server.yaml` 中配置的活跃别名（默认 `kb_active`，育儿存量实例为 `parenting_kb`）读写，物理 Collection 按版本命名（`*_v1`、`*_v2`...）。
+- 在线服务面向 `.env` 中 `QDRANT_ALIAS` 配置的活跃别名（默认 `kb_active`，育儿存量实例为 `parenting_kb`）读写，物理 Collection 按版本命名（`*_v1`、`*_v2`...）。
 - 切换向量模型或重建索引时，`kb_ingest` 在后台新建目标 Collection 全量写入，校验通过后通过 Qdrant `update_collection_aliases` 原子切换别名，实现**零停机、无新旧向量混杂**。
 
 ### 3.2 Parent-Child 父子分块与开放 Payload 分层
@@ -70,7 +66,7 @@ src/
 - **父块（Parent Node，约 1000 字完整小节或完整表格）**：检索命中子块后按 `parent_id` 去重还原完整 `parent_text`，送入 `bge-reranker-v2-m3` 精排；结构化表格整表保护（`is_table=true`）。
 - **Qdrant Payload 分层与 SSOT 自省**：
   - **系统固定底座字段**：`doc_id`、`node_id`、`parent_id`、`parent_text`、`source`、`file_name`、`doc_type`、`chapter_path`、`page_number`、`category`、`is_table`、`created_at`、`_node_content` / `_node_type`。
-  - **自由扩展自定义字段**：一期由 `kb_server.yaml` 的 `taxonomy.custom_taggers` 按正则关键字扫描父切片自动打标写入并建 `KEYWORD` 索引（亦兼容外部刷数程序直写，二期预留 `plugins/kb_ingest/extractors/` SPI 插件）。
+  - **自由扩展自定义字段**：由 `app_config.db`（`/admin` 热配置）中的 `taxonomy.custom_taggers` 按正则关键字扫描父切片自动打标写入并建 `KEYWORD` 索引（亦兼容外部刷数程序直写，二期预留 `plugins/kb_ingest/extractors/` SPI 插件）。
   - **白名单容错与默认值兜底**：`kb-server` 通过 Qdrant 原生 `get_collection().payload_schema` 实时自省真实索引字段；检索收到 `filters` 时，非法字段自动忽略防 0 召回，单值命中配置了 `default_value` 的 `custom_taggers` 字段时自动扩展为 `IN [值, default_value]`，结果统一回填 `SearchHit.extra_fields`。
 
 ---
@@ -94,12 +90,12 @@ flowchart TD
 ```
 
 ### 4.2 核心节点职责
-1. **`intent_router`**：读取 `kb_agent.yaml` 的 `intent.chitchat_patterns` 与 `guardrails.red_flag_rules`（启动期预编译正则，耗时 < 1ms），确定性分诊为 `chitchat` / `domain_rag` / `high_risk`。
+1. **`intent_router`**：读取热配置（`app_config.db`）的 `intent.chitchat_patterns` 与 `guardrails.red_flag_rules`（热刷新时预编译正则，耗时 < 1ms），确定性分诊为 `chitchat` / `domain_rag` / `high_risk`。
 2. **`query_rewrite`**：多轮追问或重试时，结合近期对话、用户档案（自动跳过空字段且限 600 字）与 `kb-server` 实时返回的 Qdrant `payload_schema`，还原独立检索词并按需提炼 `filters`。
 3. **`mcp_retrieve`**：通过 MCP `ClientSession` 调用从 `kb-server` 动态获取的 `search_tool_name`；当 `/admin` 启用联网检索且触发条件满足时，通过 `asyncio.gather` 与 **Web Sub-Agent（默认 SearXNG + 1 跳安全网页正文抓取清洗）** 并行执行；CRAG 第 2 次重试自动放宽 `filters` 并扩大 `top_k=8`。
 4. **`evidence_grader`**：融合本地证据 `[L1]` 与权威网络证据 `[W1]`（含 `fallback` 兜底模式触发、域名白名单 `strict`/`prefer` 过滤、SSRF 防护与超时静默降级），执行 `MAX_RETRIEVAL_ATTEMPTS = 2` 硬熔断与低置信保守拒答判定。
 5. **`context_budget`**：按最近 6 轮、最大 4200 字符预算裁剪历史对话，稳定运行在 `Qwen3-8B` 的 `8192` 上下文窗口内。
-6. **`answer_gen`**：流式调用 `llama.cpp`（基于通用循证骨架 + `kb_agent.yaml` `prompts`），实时分离 `<think>` 思考块与正文 Markdown。
+6. **`answer_gen`**：流式调用外部公用 LLM（基于通用循证与双源融合骨架 + 热配置 `prompts`），实时分离 `<think>` 思考块与正文 Markdown。
 7. **`safety_guard`**：消费命中的 `red_flag_rules`（签发去重合并的红色 `critical` 警示卡 + `must_contain_pattern` 漏提兜底横幅）与 `output_warning_rules`（扫描正文签发琥珀色 `warning` 提醒卡）。
 
 ### 4.3 结构化 SSE 事件协议（`POST /api/v1/chat/stream`）
@@ -174,7 +170,7 @@ erDiagram
 
     user_profiles {
         TEXT user_id PK
-        TEXT data_json "按 kb_agent.yaml profile_schema 动态存储"
+        TEXT data_json "按热配置 profile_schema 动态存储"
         TEXT updated_at
     }
 
@@ -211,9 +207,9 @@ erDiagram
 `kb-server` 将文件上传入库、目录增量扫描、单文档重刷与全量蓝绿重刷封装为后台异步任务（`TaskManager`），请求立即返回 `task_id` 并通过 `/api/v1/admin/tasks` 实时上报进度，不阻塞在线检索与 MCP 调用。
 
 ### 6.2 外部 MCP 工具契约
-`kb-server` 通过 FastMCP（SSE `/mcp/sse` + Stdio `python -m kb_server.mcp_stdio`）对外暴露三个标准工具（服务名与检索工具名由 `config/kb_server.yaml` 动态配置）：
+`kb-server` 通过 FastMCP（SSE `/mcp/sse` + Stdio `python -m kb_server.mcp_stdio`）对外暴露三个标准工具（默认服务名 `local-kb`、检索工具名 `search_kb`，可通过 `.env` `MCP_SERVER_NAME` / `MCP_SEARCH_TOOL_NAME` 覆盖）：
 - `<search_tool_name>(query, collection_name?, category?, source?, filters?, top_k=5)`（默认 `search_kb`，育儿实例可配 `search_parenting_kb`）：返回带来源、章节、页码、分类、通用标签、得分与完整父段落的格式化证据，低置信时附加 `[LOW_CONFIDENCE]` 标记。
 - `get_kb_schema(collection_name?)`：实时返回当前活跃 Collection 的 Qdrant `payload_schema`、自定义索引字段、合法分类与检索工具名。
 - `list_kb_sources()`：列出当前活跃知识库已收录的全部文档、片段数量及覆盖分类。
 
-> 详细部署排障与配置说明参见 [部署指南](../guides/deployment.md)、[config/README.md](../../../config/README.md) 与 [使用指南](../guides/user_guide.md)；双端界面交互规范参见 [双端 UI/UX 设计规范](../product/ui_design.md)。
+> 详细部署排障与使用说明参见 [部署指南](../guides/deployment.md) 与 [使用指南](../guides/user_guide.md)；双端界面交互规范参见 [双端 UI/UX 设计规范](../product/ui_design.md)。

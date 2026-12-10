@@ -1,10 +1,11 @@
-"""SQLite-backed hot-reloadable configuration store with history snapshots and YAML seeding."""
+"""SQLite-backed hot-reloadable configuration store with history snapshots and built-in preset initialization."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -15,12 +16,9 @@ from kb_common.app_config import (
     RetrievalParamsConfig,
     UnifiedDynamicConfig,
     is_masked_secret,
-    load_agent_config,
-    load_server_config,
-    load_system_config,
-    resolve_config_dir,
 )
 from kb_common.config import Settings
+from kb_common.config_presets import build_preset_config
 
 MAX_HISTORY_VERSIONS = 20
 
@@ -38,55 +36,37 @@ class ConfigStateSnapshot:
     updated_at: str
 
 
-def build_seed_config_from_files(
+def build_initial_config(
     *,
-    config_dir: Optional[Path] = None,
+    preset_id: Optional[str] = None,
     settings: Optional[Settings] = None,
     llm_base_url: Optional[str] = None,
     llm_model_name: Optional[str] = None,
 ) -> tuple[UnifiedDynamicConfig, str]:
-    """Bootstrap UnifiedDynamicConfig from legacy config/*.yaml + jieba_dict.txt + .env."""
-    base_dir = resolve_config_dir(config_dir)
-    sys_cfg = load_system_config(base_dir)
-    srv_cfg = load_server_config(base_dir)
-    agt_cfg = load_agent_config(base_dir)
+    """Build initial UnifiedDynamicConfig directly from built-in presets + .env overrides (no YAML)."""
+    chosen_preset = (preset_id or os.getenv("INIT_PRESET", "general") or "general").strip()
+    try:
+        unified, jieba_text = build_preset_config(chosen_preset)
+    except KeyError:
+        unified, jieba_text = build_preset_config("general")
 
-    retrieval = RetrievalParamsConfig(
-        default_top_k=settings.default_top_k if settings else 5,
-        low_confidence_threshold=settings.low_confidence_threshold if settings else 0.25,
-        prefetch_limit=settings.prefetch_limit if settings else 30,
-        parent_chunk_size=settings.parent_chunk_size if settings else 1000,
-        child_chunk_size=settings.child_chunk_size if settings else 280,
-        child_chunk_overlap=settings.child_chunk_overlap if settings else 50,
+    if settings is not None:
+        unified.retrieval = RetrievalParamsConfig(
+            default_top_k=settings.default_top_k,
+            low_confidence_threshold=settings.low_confidence_threshold,
+            prefetch_limit=settings.prefetch_limit,
+            parent_chunk_size=settings.parent_chunk_size,
+            child_chunk_size=settings.child_chunk_size,
+            child_chunk_overlap=settings.child_chunk_overlap,
+        )
+
+    base_url = llm_base_url or os.getenv("LLM_BASE_URL", "").strip() or unified.llm.base_url
+    model_name = llm_model_name or os.getenv("LLM_MODEL_NAME", "").strip() or unified.llm.model_name
+    unified.llm = LlmRuntimeConfig(
+        base_url=base_url,
+        model_name=model_name,
+        request_timeout=unified.llm.request_timeout,
     )
-    llm = LlmRuntimeConfig(
-        base_url=llm_base_url or agt_cfg.upstream.llm_base_url or "http://host.docker.internal:8081/v1",
-        model_name=llm_model_name or "Qwen3-8B-Q4_K_M",
-    )
-
-    unified = UnifiedDynamicConfig(
-        system=sys_cfg,
-        admin_ui=srv_cfg.admin_ui,
-        taxonomy=srv_cfg.taxonomy,
-        retrieval=retrieval,
-        llm=llm,
-        profile_schema=agt_cfg.profile_schema,
-        prompts=agt_cfg.prompts,
-        intent=agt_cfg.intent,
-        guardrails=agt_cfg.guardrails,
-        chat_ui=agt_cfg.chat_ui,
-    )
-
-    jieba_text = ""
-    dict_candidates = [
-        Path(srv_cfg.storage.jieba_dict_path),
-        base_dir / "jieba_dict.txt",
-    ]
-    for candidate in dict_candidates:
-        if candidate.is_file():
-            jieba_text = candidate.read_text(encoding="utf-8")
-            break
-
     return unified, jieba_text
 
 
@@ -128,12 +108,12 @@ class ConfigStore:
     async def initialize(
         self,
         *,
-        config_dir: Optional[Path] = None,
+        preset_id: Optional[str] = None,
         settings: Optional[Settings] = None,
         llm_base_url: Optional[str] = None,
         llm_model_name: Optional[str] = None,
     ) -> ConfigStateSnapshot:
-        """Create tables and bootstrap seed row if empty."""
+        """Create tables and initialize from built-in preset if DB is empty."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = await aiosqlite.connect(str(self.db_path))
         self._conn.row_factory = aiosqlite.Row
@@ -168,8 +148,8 @@ class ConfigStore:
         if existing is not None:
             return existing
 
-        seed_cfg, seed_jieba = build_seed_config_from_files(
-            config_dir=config_dir,
+        seed_cfg, seed_jieba = build_initial_config(
+            preset_id=preset_id,
             settings=settings,
             llm_base_url=llm_base_url,
             llm_model_name=llm_model_name,
@@ -179,14 +159,14 @@ class ConfigStore:
         await self._conn.execute(
             """
             INSERT INTO app_config_state (id, version, config_json, jieba_dict_text, updated_by, updated_at)
-            VALUES (1, 1, ?, ?, 'bootstrap_seed', ?)
+            VALUES (1, 1, ?, ?, 'init_preset', ?)
             """,
             (payload, seed_jieba, now),
         )
         await self._conn.execute(
             """
             INSERT INTO app_config_history (version, config_json, jieba_dict_text, change_summary, updated_by, created_at)
-            VALUES (1, ?, ?, '首次启动自动导入初始化配置', 'bootstrap_seed', ?)
+            VALUES (1, ?, ?, '首次安装从内置预设初始化配置', 'init_preset', ?)
             """,
             (payload, seed_jieba, now),
         )
