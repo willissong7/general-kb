@@ -23,16 +23,18 @@
 
 ## 一键部署与日常运维（Windows 统一入口）
 
-双击运行 **`scripts\windows\manage.bat`** 即可打开交互式中文导航菜单，所有安装与运维操作统一收敛在一个入口内（自动兼容 Docker Desktop / WSL2 及 GPU / CPU 模式）：
+双击项目根目录唯一的 **`start.bat`** 即可打开交互式中文导航菜单，所有安装、数据库 SQL 初始化与运维操作统一收敛在一个入口内（自动兼容 Docker Desktop / WSL2 及 GPU / CPU 模式）：
 
 | 菜单 / 命令行直达 | 说明 |
 | :--- | :--- |
-| `scripts\windows\manage.bat` | 打开交互式导航菜单（推荐双击使用） |
-| `scripts\windows\manage.bat deploy` | 首次一键部署（环境检查、缺失依赖确认安装、`.env` 引导、离线模型、启动与健康检查） |
-| `scripts\windows\manage.bat start` / `stop` / `restart` | 日常启动 / 安全停止 / 重启全部容器（自动适配 GPU / CPU） |
-| `scripts\windows\manage.bat status` | 查看容器状态、健康接口与访问地址 |
-| `scripts\windows\manage.bat check` | 仅环境预检（只读，不改动配置与容器） |
-| `scripts\windows\manage.bat lan` | 开启局域网访问（自动提权放行 8088 / 8090 防火墙） |
+| `start.bat` | 打开交互式导航菜单（推荐直接双击） |
+| `start.bat deploy` | 首次一键部署（环境检查、缺失依赖确认安装、`.env` 引导、执行 `sql/` 初始化、离线模型、启动与健康检查） |
+| `start.bat start` / `stop` / `restart` | 日常启动 / 安全停止 / 重启全部容器（自动适配 GPU / CPU） |
+| `start.bat status` | 查看容器状态、健康接口与访问地址 |
+| `start.bat check` | 仅环境预检（只读，不改动配置与容器） |
+| `start.bat lan` | 开启局域网访问（自动提权放行 8088 / 8090 防火墙） |
+
+> 数据库建表脚本与初始种子数据统一存放在 `sql/ddl/` 与 `sql/dml/`，由 `scripts/init_db.py` 及容器启动流程自动幂等执行。
 
 ---
 

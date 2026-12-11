@@ -19,6 +19,7 @@ from kb_common.app_config import (
 )
 from kb_common.config import Settings
 from kb_common.config_presets import build_preset_config
+from kb_common.sql_loader import config_seed_sql_path, load_sql
 
 MAX_HISTORY_VERSIONS = 20
 
@@ -113,71 +114,64 @@ class ConfigStore:
         llm_base_url: Optional[str] = None,
         llm_model_name: Optional[str] = None,
     ) -> ConfigStateSnapshot:
-        """Create tables and initialize from built-in preset if DB is empty."""
+        """Execute DDL (sql/ddl/02_app_config.sql) and seed DML if empty."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = await aiosqlite.connect(str(self.db_path))
         self._conn.row_factory = aiosqlite.Row
-        await self._conn.execute("PRAGMA journal_mode=WAL;")
-        await self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS app_config_state (
-                id              INTEGER PRIMARY KEY CHECK (id = 1),
-                version         INTEGER NOT NULL DEFAULT 1,
-                config_json     TEXT    NOT NULL,
-                jieba_dict_text TEXT    NOT NULL DEFAULT '',
-                updated_by      TEXT    NOT NULL DEFAULT 'system_seed',
-                updated_at      TEXT    NOT NULL
-            )
-            """
-        )
-        await self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS app_config_history (
-                version         INTEGER PRIMARY KEY,
-                config_json     TEXT    NOT NULL,
-                jieba_dict_text TEXT    NOT NULL DEFAULT '',
-                change_summary  TEXT    NOT NULL DEFAULT '',
-                updated_by      TEXT    NOT NULL DEFAULT 'admin',
-                created_at      TEXT    NOT NULL
-            )
-            """
-        )
+        await self._conn.executescript(load_sql("ddl/02_app_config.sql"))
         await self._conn.commit()
 
         existing = await self.get_state()
         if existing is not None:
             return existing
 
-        seed_cfg, seed_jieba = build_initial_config(
-            preset_id=preset_id,
-            settings=settings,
-            llm_base_url=llm_base_url,
-            llm_model_name=llm_model_name,
-        )
-        now = _utc_now_iso()
-        payload = seed_cfg.model_dump_json()
-        await self._conn.execute(
-            """
-            INSERT INTO app_config_state (id, version, config_json, jieba_dict_text, updated_by, updated_at)
-            VALUES (1, 1, ?, ?, 'init_preset', ?)
-            """,
-            (payload, seed_jieba, now),
-        )
-        await self._conn.execute(
-            """
-            INSERT INTO app_config_history (version, config_json, jieba_dict_text, change_summary, updated_by, created_at)
-            VALUES (1, ?, ?, '首次安装从内置预设初始化配置', 'init_preset', ?)
-            """,
-            (payload, seed_jieba, now),
-        )
+        # Execute standalone DML seed SQL for the selected preset
+        seed_sql_rel = config_seed_sql_path(preset_id)
+        await self._conn.executescript(load_sql(seed_sql_rel))
         await self._conn.commit()
-        return ConfigStateSnapshot(
-            version=1,
-            config=seed_cfg,
-            jieba_dict_text=seed_jieba,
-            updated_by="bootstrap_seed",
-            updated_at=now,
-        )
+
+        seeded = await self.get_state()
+        assert seeded is not None
+
+        # Apply explicit runtime env overrides (LLM_BASE_URL / LLM_MODEL_NAME / settings.retrieval) on fresh init
+        effective_url = (llm_base_url or os.getenv("LLM_BASE_URL", "")).strip()
+        effective_model = (llm_model_name or os.getenv("LLM_MODEL_NAME", "")).strip()
+        need_patch = False
+        cfg = seeded.config
+        if effective_url and cfg.llm.base_url != effective_url:
+            cfg.llm.base_url = effective_url
+            need_patch = True
+        if effective_model and cfg.llm.model_name != effective_model:
+            cfg.llm.model_name = effective_model
+            need_patch = True
+        if settings is not None:
+            new_ret = RetrievalParamsConfig(
+                default_top_k=settings.default_top_k,
+                low_confidence_threshold=settings.low_confidence_threshold,
+                prefetch_limit=settings.prefetch_limit,
+                parent_chunk_size=settings.parent_chunk_size,
+                child_chunk_size=settings.child_chunk_size,
+                child_chunk_overlap=settings.child_chunk_overlap,
+            )
+            if new_ret != cfg.retrieval:
+                cfg.retrieval = new_ret
+                need_patch = True
+
+        if need_patch:
+            payload = cfg.model_dump_json()
+            await self._conn.execute(
+                "UPDATE app_config_state SET config_json = ? WHERE id = 1",
+                (payload,),
+            )
+            await self._conn.execute(
+                "UPDATE app_config_history SET config_json = ? WHERE version = 1",
+                (payload,),
+            )
+            await self._conn.commit()
+            seeded = await self.get_state()
+            assert seeded is not None
+
+        return seeded
 
     async def close(self) -> None:
         if self._conn is not None:

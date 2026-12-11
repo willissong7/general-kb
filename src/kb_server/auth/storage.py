@@ -14,13 +14,9 @@ import uuid
 
 import aiosqlite
 
-TOKEN_TTL_DAYS = 30
+from kb_common.sql_loader import load_sql
 
-INITIAL_FAMILY_USERS: list[tuple[str, str, str, str]] = [
-    # (username, display_name, role, initial_password)
-    ("willis", "爸爸", "admin", "123456"),
-    ("nami", "妈妈", "member", "123456"),
-]
+TOKEN_TTL_DAYS = 30
 
 
 def _now_iso() -> str:
@@ -70,48 +66,16 @@ class AuthStorage:
         self._conn: Optional[aiosqlite.Connection] = None
 
     async def initialize(self) -> None:
-        """Open connection, create schema tables, and seed initial accounts if empty."""
+        """Open connection, execute DDL (sql/ddl/01_auth.sql), and seed DML if empty."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = await aiosqlite.connect(str(self.db_path))
         self._conn.row_factory = aiosqlite.Row
-        await self._conn.execute("PRAGMA foreign_keys = ON;")
-        await self._conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id TEXT PRIMARY KEY,
-                username TEXT NOT NULL UNIQUE,
-                display_name TEXT NOT NULL,
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL DEFAULT 'member',
-                is_active INTEGER NOT NULL DEFAULT 1,
-                must_change_password INTEGER NOT NULL DEFAULT 1,
-                last_login_at TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS auth_tokens (
-                token TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                expires_at TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-            );
-            """
-        )
+        await self._conn.executescript(load_sql("ddl/01_auth.sql"))
 
         cur = await self._conn.execute("SELECT COUNT(*) AS cnt FROM users")
         row = await cur.fetchone()
         if row is not None and int(row["cnt"]) == 0:
-            now = _now_iso()
-            for username, display_name, role, pwd in INITIAL_FAMILY_USERS:
-                uid = f"usr-{uuid.uuid4().hex[:10]}"
-                await self._conn.execute(
-                    """
-                    INSERT INTO users (id, username, display_name, password_hash, role, is_active, must_change_password, last_login_at, created_at)
-                    VALUES (?, ?, ?, ?, ?, 1, 1, '', ?)
-                    """,
-                    (uid, username, display_name, hash_password(pwd), role, now),
-                )
+            await self._conn.executescript(load_sql("dml/01_auth_seed.sql"))
         await self._conn.commit()
 
     async def close(self) -> None:

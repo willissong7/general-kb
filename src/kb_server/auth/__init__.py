@@ -10,7 +10,6 @@ from kb_server.auth.deps import (
 )
 from kb_server.auth.router import create_auth_router
 from kb_server.auth.storage import (
-    INITIAL_FAMILY_USERS,
     TOKEN_TTL_DAYS,
     AuthStorage,
     hash_password,
@@ -19,7 +18,6 @@ from kb_server.auth.storage import (
 
 __all__ = [
     "ADMIN_COOKIE_NAME",
-    "INITIAL_FAMILY_USERS",
     "TOKEN_TTL_DAYS",
     "AuthStorage",
     "create_auth_router",

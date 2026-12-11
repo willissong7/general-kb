@@ -29,7 +29,7 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $LogDir = Join-Path $RepoRoot "logs"
 if (-not (Test-Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
@@ -370,7 +370,7 @@ function Invoke-EnvCheckAndDeploy {
                 if (-not (Confirm-Action "确认通过 winget 安装 Docker Desktop (Docker.DockerDesktop)？")) { return }
                 Write-Log "正在安装 Docker Desktop..." "INFO"
                 winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
-                Write-Log "Docker Desktop 安装完成。请手动启动 Docker Desktop 等待引擎就绪，再重新运行 manage.bat。" "WARN"
+                Write-Log "Docker Desktop 安装完成。请手动启动 Docker Desktop 等待引擎就绪，再重新运行 start.bat。" "WARN"
                 return
             } elseif ($choice -eq "2") {
                 $distros = Get-WslDistros
@@ -385,7 +385,7 @@ function Invoke-EnvCheckAndDeploy {
                 wsl.exe -d $targetDistro -u root -- bash -c "curl -fsSL https://get.docker.com | sh && service docker start"
                 $ctx = Resolve-DockerContext
                 if (-not $ctx.Mode) {
-                    Write-Log "WSL2 Docker 安装后未能启动，请参考 scripts\windows\deploy_windows.md。" "ERROR"
+                    Write-Log "WSL2 Docker 安装后未能启动，请检查 Docker 服务状态后重试。" "ERROR"
                     return
                 }
                 Write-Log "WSL2 ($($ctx.WslDistro)) Docker Engine 安装并启动成功！" "OK"
@@ -514,6 +514,19 @@ function Invoke-EnvCheckAndDeploy {
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     }
 
+    # 执行独立 DDL / DML SQL 初始化全部 SQLite 库（幂等，已有数据不覆盖）
+    if ($PyInfo) {
+        Write-Log "执行 sql/ddl 与 sql/dml 初始化本地 SQLite 数据库（幂等）..." "INFO"
+        $initPreset = "general"
+        $presetLine = Get-Content -Path $EnvFile -Encoding UTF8 | Where-Object { $_ -match "^\s*INIT_PRESET\s*=" } | Select-Object -First 1
+        if ($presetLine -match "=\s*([^\s#]+)") { $initPreset = $Matches[1].Trim() }
+        & $PyInfo.Exe (Join-Path $RepoRoot "scripts\init_db.py") --preset $initPreset 2>&1 | ForEach-Object {
+            $t = $_.ToString()
+            Write-Host $t
+            Add-Content -Path $LogFile -Value $t -Encoding UTF8
+        }
+    }
+
     # [7/9] Embedding + Reranker 模型下载
     Write-Log "[7/9] 检查 Embedding & Reranker 本地模型权重..." "STEP"
     $EmbDir = Join-Path $RepoRoot "data\models\embedding\Qwen\Qwen3-Embedding-0.6B"
@@ -531,7 +544,7 @@ function Invoke-EnvCheckAndDeploy {
         }
         if ($hasMs) {
             Write-Log "开始下载 Embedding + Reranker 权重（--skip-llm，不下载 5GB LLM）..." "INFO"
-            & $PyInfo.Exe (Join-Path $RepoRoot "scripts\common\download_models.py") --skip-llm 2>&1 | ForEach-Object {
+            & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm 2>&1 | ForEach-Object {
                 $t = $_.ToString()
                 Write-Host $t
                 Add-Content -Path $LogFile -Value $t -Encoding UTF8

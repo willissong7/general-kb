@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-platform offline model downloader for Parenting-KB via ModelScope.
+"""Cross-platform offline model downloader for General-KB via ModelScope.
 
 Downloads all 3 required local models into ./data/models/ grouped by capability -> vendor:
   1. Qwen/Qwen3-Embedding-0.6B  -> data/models/embedding/Qwen/Qwen3-Embedding-0.6B
@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR = PROJECT_ROOT / "data" / "models"
 
 EMBEDDING_REPO = "Qwen/Qwen3-Embedding-0.6B"
