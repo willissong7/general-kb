@@ -10,11 +10,11 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 2G
+          cpus: "1.5"
+          memory: 1G
         reservations:
-          cpus: "0.25"
-          memory: 256M
+          cpus: "0.1"
+          memory: 128M
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
@@ -45,11 +45,11 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "4.0"
-          memory: 6G
+          cpus: "2.0"
+          memory: 3584M
         reservations:
-          cpus: "0.5"
-          memory: 1G
+          cpus: "0.25"
+          memory: 512M
           devices:
             - driver: nvidia
               count: 1
@@ -81,11 +81,11 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 2G
+          cpus: "1.5"
+          memory: 1G
         reservations:
-          cpus: "0.25"
-          memory: 256M
+          cpus: "0.1"
+          memory: 128M
           devices:
             - driver: nvidia
               count: 1
@@ -120,11 +120,11 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 2G
+          cpus: "1.5"
+          memory: 1G
         reservations:
-          cpus: "0.25"
-          memory: 256M
+          cpus: "0.1"
+          memory: 128M
           devices:
             - driver: nvidia
               count: 1
@@ -187,11 +187,11 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.5"
-          memory: 1G
+          cpus: "1.0"
+          memory: 512M
         reservations:
-          cpus: "0.25"
-          memory: 256M
+          cpus: "0.1"
+          memory: 128M
     depends_on:
       kb-server:
         condition: service_started
