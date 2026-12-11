@@ -680,7 +680,7 @@
       if (apiBase) {
         const origFetch = window.fetch.bind(window);
         window.fetch = (input, init) => {
-          if (typeof input === 'string' && input.startsWith('/api/')) {
+          if (typeof input === 'string' && (input.startsWith('/api/') || input === '/health')) {
             return origFetch(apiBase + input, init);
           }
           return origFetch(input, init);
