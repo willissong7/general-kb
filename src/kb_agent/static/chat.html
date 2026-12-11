@@ -692,7 +692,10 @@
       return {
         sidebarOpen: true,
         mobileSidebarOpen: false,
-        adminUrl: `${window.location.protocol}//${window.location.hostname}:8088/admin`,
+        adminUrl: (() => {
+          const base = window.location.pathname.replace(/\/$/, '');
+          return base ? `${base}-admin` : `${window.location.protocol}//${window.location.hostname}:8088/admin`;
+        })(),
 
         uiConfig: {
           system: {

@@ -1225,7 +1225,10 @@
     function adminApp() {
       return {
         activeTab: 'overview',
-        chatUrl: `${window.location.protocol}//${window.location.hostname}:8090/`,
+        chatUrl: (() => {
+          const base = window.location.pathname.replace(/\/admin\/?$/, '').replace(/\/$/, '');
+          return base ? `${base.replace(/-admin$/, '')}/` : `${window.location.protocol}//${window.location.hostname}:8090/`;
+        })(),
         toastMsg: '',
         toastType: 'info',
         _toastTimer: null,
