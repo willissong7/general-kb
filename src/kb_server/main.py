@@ -316,9 +316,9 @@ async def api_admin_list_raw_docs(_admin: dict[str, Any] = Depends(require_admin
     if active_col:
         docs = await asyncio.to_thread(alias_manager.list_documents, active_col)
         for d in docs:
-            fname = str(d.get("file_name") or "")
+            fname = str(getattr(d, "file_name", "") or "")
             if fname:
-                ingested_map[fname] = int(d.get("chunks_count") or 0)
+                ingested_map[fname] = int(getattr(d, "chunk_count", 0) or 0)
 
     items = []
     for p in files:
