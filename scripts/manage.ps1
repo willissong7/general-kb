@@ -135,7 +135,42 @@ function Test-WslDocker {
     }
 }
 
+function Find-DockerDesktopExe {
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\DockerDesktop\Docker Desktop.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Docker\Docker\Docker Desktop.exe"),
+        "C:\Program Files\Docker\Docker\Docker Desktop.exe",
+        (Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe")
+    )
+    foreach ($p in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($p) -and (Test-Path $p)) {
+            return $p
+        }
+    }
+    return $null
+}
+
+function Add-DockerBinToSessionPath {
+    $ddExe = Find-DockerDesktopExe
+    $extraBins = @()
+    if ($ddExe) {
+        $ddDir = Split-Path -Parent $ddExe
+        $binDir = Join-Path $ddDir "resources\bin"
+        if (Test-Path $binDir) { $extraBins += $binDir }
+    }
+    $extraBins += @(
+        (Join-Path $env:LOCALAPPDATA "Programs\DockerDesktop\resources\bin"),
+        "C:\Program Files\Docker\Docker\resources\bin"
+    )
+    foreach ($b in $extraBins) {
+        if ((Test-Path $b) -and ($env:Path -notlike "*$b*")) {
+            $env:Path = "$b;$env:Path"
+        }
+    }
+}
+
 function Resolve-DockerContext {
+    Add-DockerBinToSessionPath
     $ctx = @{
         Mode       = ""
         WslDistro  = $WslDistro
@@ -653,6 +688,32 @@ function Invoke-EnvCheckAndDeploy {
     # [2/9] Docker 双模式检查
     Write-Log "[2/9] 检查 Docker 运行环境（自动兼容 Docker Desktop 与 WSL2 Linux Docker）..." "STEP"
     $ctx = Resolve-DockerContext
+    if (-not $ctx.Mode) {
+        $installedDd = Find-DockerDesktopExe
+        if ($installedDd) {
+            Write-Log "检测到本机已安装 Docker Desktop ($installedDd)，但引擎尚未启动。" "WARN"
+            if (-not $CheckOnlyMode) {
+                Ensure-DockerRegistryMirrors -Mode "desktop" -PreStart
+                Write-Log "正在自动启动 Docker Desktop 并等待引擎就绪（首次启动若有界面弹窗请点击 Accept / Skip）..." "INFO"
+                Start-Process -FilePath $installedDd -ErrorAction SilentlyContinue
+                $waitSec = 0
+                while ($waitSec -lt 90) {
+                    Start-Sleep -Seconds 3
+                    $waitSec += 3
+                    $ctx = Resolve-DockerContext
+                    if ($ctx.Mode -eq "desktop") { break }
+                    if (($waitSec % 15) -eq 0) {
+                        Write-Log "正在等待 Docker Desktop 引擎就绪 (${waitSec}s / 90s)..." "INFO"
+                    }
+                }
+                if (-not $ctx.Mode) {
+                    Write-Log "Docker Desktop 仍在初始化或等待界面确认（请确认已关闭首次引导弹窗且托盘图标变绿），就绪后请重新运行 start.bat。" "WARN"
+                    return
+                }
+            }
+        }
+    }
+
     if ($ctx.Mode -eq "desktop") {
         Write-Log "检测到宿主机 Docker Desktop 可用: $($ctx.Version)" "OK"
     } elseif ($ctx.Mode -eq "wsl") {
@@ -674,7 +735,6 @@ function Invoke-EnvCheckAndDeploy {
 
             while ($true) {
                 if ($choice -eq "1") {
-                    $ddExe = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
                     $ddInstaller = Join-Path $RepoRoot "data\cache\DockerDesktopInstaller.exe"
                     $ddUrl = "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe"
 
@@ -683,6 +743,7 @@ function Invoke-EnvCheckAndDeploy {
                     }
 
                     $installOk = $false
+                    $foundDd = $null
                     if ($useWingetForDocker -and $HasWinget) {
                         Write-Log "正在通过 winget 安装 Docker Desktop (Docker.DockerDesktop)..." "INFO"
                         $prevEap = $ErrorActionPreference
@@ -690,7 +751,9 @@ function Invoke-EnvCheckAndDeploy {
                         & winget.exe install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
                         $wExit = $LASTEXITCODE
                         $ErrorActionPreference = $prevEap
-                        $installOk = ($wExit -eq 0 -and ((Test-Path $ddExe) -or (Get-Command docker.exe -ErrorAction SilentlyContinue)))
+                        Add-DockerBinToSessionPath
+                        $foundDd = Find-DockerDesktopExe
+                        $installOk = [bool]$foundDd -or ($wExit -eq 0 -and [bool](Get-Command docker.exe -ErrorAction SilentlyContinue))
                         if (-not $installOk) {
                             Write-Log "winget 安装 Docker Desktop 未成功 (ExitCode=$wExit)。" "ERROR"
                         }
@@ -705,7 +768,9 @@ function Invoke-EnvCheckAndDeploy {
                                 Write-Log "启动 Docker Desktop 安装程序失败: $($_.Exception.Message)" "ERROR"
                                 $iExit = 1
                             }
-                            $installOk = ($iExit -eq 0 -and ((Test-Path $ddExe) -or (Get-Command docker.exe -ErrorAction SilentlyContinue)))
+                            Add-DockerBinToSessionPath
+                            $foundDd = Find-DockerDesktopExe
+                            $installOk = [bool]$foundDd -or ($iExit -eq 0 -and [bool](Get-Command docker.exe -ErrorAction SilentlyContinue))
                             if (-not $installOk) {
                                 Write-Log "Docker Desktop 安装程序未成功完成 (ExitCode=$iExit)。" "ERROR"
                             }
@@ -713,11 +778,12 @@ function Invoke-EnvCheckAndDeploy {
                     }
 
                     if ($installOk) {
-                        Write-Log "Docker Desktop 已成功安装至: $ddExe" "OK"
+                        $shownPath = if ($foundDd) { $foundDd } else { "docker.exe" }
+                        Write-Log "Docker Desktop 已安装就位: $shownPath" "OK"
                         Ensure-DockerRegistryMirrors -Mode "desktop" -PreStart
-                        if (Test-Path $ddExe) {
-                            Write-Log "正在尝试自动启动 Docker Desktop，请等待托盘图标显示就绪后再重新运行 start.bat。" "INFO"
-                            Start-Process -FilePath $ddExe -ErrorAction SilentlyContinue
+                        if ($foundDd) {
+                            Write-Log "正在自动启动 Docker Desktop，请完成首次引导（如有弹窗点击 Accept / Skip），待托盘图标就绪后再重新运行 start.bat。" "INFO"
+                            Start-Process -FilePath $foundDd -ErrorAction SilentlyContinue
                         }
                         return
                     }
