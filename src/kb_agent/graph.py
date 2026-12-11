@@ -682,9 +682,8 @@ async def stream_agent_events(
                 elif kind == "on_chain_end" and evt_name == "mcp_retrieve":
                     out = event.get("data", {}).get("output") or {}
                     if isinstance(out, dict):
-                        cits = out.get("citations") or []
-                        local_cnt = sum(1 for c in cits if c.get("source_type", "local") != "web")
-                        web_cnt = sum(1 for c in cits if c.get("source_type") == "web")
+                        local_cnt = len(parse_citations_from_tool_output(str(out.get("raw_tool_output") or "")))
+                        web_cnt = len(out.get("web_citations") or [])
                         detail = (
                             f"本地召回 {local_cnt} 条 · 网络召回 {web_cnt} 条"
                             if web_cnt > 0
