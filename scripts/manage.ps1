@@ -512,10 +512,12 @@ function Invoke-ResumableDownload {
 
 function Ensure-WslVirtualMachineFeatures {
     param([switch]$CheckOnly)
-    $required = @("VirtualMachinePlatform", "Microsoft-Windows-Subsystem-Linux")
+    # Windows 10/11 运行 Docker Desktop (WSL2 后端) 与新版 WSL2 真正强依赖的是 VirtualMachinePlatform；
+    # Microsoft-Windows-Subsystem-Linux 仅 WSL1 需要，不应作为硬拦截导致已开 VirtualMachinePlatform 的 Win11 重复重启。
+    $required = @("VirtualMachinePlatform")
     $missing = @()
     try {
-        $features = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='VirtualMachinePlatform' OR Name='Microsoft-Windows-Subsystem-Linux'" -ErrorAction Stop
+        $features = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='VirtualMachinePlatform'" -ErrorAction Stop
         $stateMap = @{}
         foreach ($f in $features) { $stateMap[$f.Name] = $f.InstallState }
         foreach ($name in $required) {
@@ -529,7 +531,7 @@ function Ensure-WslVirtualMachineFeatures {
     }
 
     if ($missing.Count -eq 0) {
-        Write-Log "Windows 虚拟化组件已就绪 (VirtualMachinePlatform + WSL)" "OK"
+        Write-Log "Windows 虚拟化组件已就绪 (VirtualMachinePlatform)" "OK"
         return $true
     }
 
