@@ -16,6 +16,34 @@ class TaskManager:
         self._order: list[str] = []
         self._max_history = max_history
         self._write_lock = asyncio.Lock()
+        self._subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[None]]] = set()
+
+    def subscribe(self) -> tuple[asyncio.AbstractEventLoop, asyncio.Queue[None]]:
+        """Register an SSE subscriber queue on the active event loop."""
+        loop = asyncio.get_running_loop()
+        q: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
+        token = (loop, q)
+        self._subscribers.add(token)
+        return token
+
+    def unsubscribe(self, token: tuple[asyncio.AbstractEventLoop, asyncio.Queue[None]]) -> None:
+        """Remove an SSE subscriber queue."""
+        self._subscribers.discard(token)
+
+    def _notify(self) -> None:
+        """Thread-safe broadcast wakeup to all active SSE subscribers."""
+        for loop, q in list(self._subscribers):
+            def _push(target_q: asyncio.Queue[None] = q) -> None:
+                if not target_q.full():
+                    try:
+                        target_q.put_nowait(None)
+                    except asyncio.QueueFull:
+                        pass
+
+            try:
+                loop.call_soon_threadsafe(_push)
+            except RuntimeError:
+                self._subscribers.discard((loop, q))
 
     def list_tasks(self) -> list[TaskInfo]:
         """Return tasks in reverse chronological order."""
@@ -26,11 +54,12 @@ class TaskManager:
         return self._tasks.get(task_id)
 
     def update_task(self, task_id: str, **kwargs: object) -> None:
-        """Update fields of an existing task."""
+        """Update fields of an existing task and notify SSE listeners."""
         task = self._tasks.get(task_id)
         if not task:
             return
         self._tasks[task_id] = task.model_copy(update=kwargs)
+        self._notify()
 
     def submit(
         self,
@@ -55,6 +84,7 @@ class TaskManager:
         if len(self._order) > self._max_history:
             oldest = self._order.pop(0)
             self._tasks.pop(oldest, None)
+        self._notify()
 
         async def _runner() -> None:
             async with self._write_lock:

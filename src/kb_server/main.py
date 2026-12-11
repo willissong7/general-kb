@@ -8,8 +8,8 @@ from pathlib import Path
 import shutil
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
 
 from kb_common.app_config import get_server_config, get_system_config
 from kb_common.config import get_settings
@@ -280,6 +280,73 @@ async def api_admin_overview(_admin: dict[str, Any] = Depends(require_admin)) ->
 async def api_admin_telemetry(_admin: dict[str, Any] = Depends(require_admin)) -> SystemTelemetry:
     """Return latest CPU, RAM, and GPU telemetry with 60s history."""
     return telemetry_sampler.get_latest()
+
+
+@app.get("/api/v1/admin/events")
+async def api_admin_events(
+    request: Request,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> StreamingResponse:
+    """Single multiplexed SSE channel pushing live task updates and telemetry snapshots."""
+    import json
+    import time
+
+    async def _event_stream():
+        token = task_manager.subscribe()
+        _, sub_q = token
+        try:
+            # 1. Immediately emit full snapshot on connect/reconnect so client never misses state
+            tasks_payload = json.dumps(
+                [t.model_dump(mode="json") for t in task_manager.list_tasks()],
+                ensure_ascii=False,
+            )
+            yield f"event: tasks\ndata: {tasks_payload}\n\n"
+
+            tel_payload = telemetry_sampler.get_latest().model_dump_json()
+            yield f"event: telemetry\ndata: {tel_payload}\n\n"
+
+            last_tel = time.monotonic()
+            last_ping = time.monotonic()
+
+            while not await request.is_disconnected():
+                task_updated = False
+                try:
+                    await asyncio.wait_for(sub_q.get(), timeout=3.0)
+                    task_updated = True
+                except asyncio.TimeoutError:
+                    pass
+
+                if await request.is_disconnected():
+                    break
+
+                if task_updated:
+                    tasks_payload = json.dumps(
+                        [t.model_dump(mode="json") for t in task_manager.list_tasks()],
+                        ensure_ascii=False,
+                    )
+                    yield f"event: tasks\ndata: {tasks_payload}\n\n"
+
+                now = time.monotonic()
+                if now - last_tel >= 3.0:
+                    last_tel = now
+                    tel_payload = telemetry_sampler.get_latest().model_dump_json()
+                    yield f"event: telemetry\ndata: {tel_payload}\n\n"
+
+                if now - last_ping >= 25.0:
+                    last_ping = now
+                    yield ": ping\n\n"
+        finally:
+            task_manager.unsubscribe(token)
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.delete("/api/v1/admin/collections/{collection_name}")

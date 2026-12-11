@@ -1506,9 +1506,66 @@
           await Promise.all([this.refreshAll(), this.fetchTelemetry(), this.fetchAdminConfig(), this.fetchConfigPresets()]);
           if (!this._pollStarted) {
             this._pollStarted = true;
-            setInterval(() => { if (this.currentUser && !this.currentUser.must_change_password) this.fetchTasks(); }, 2500);
-            setInterval(() => { if (this.currentUser && !this.currentUser.must_change_password && this.activeTab === 'overview') this.fetchTelemetry(); }, 2500);
+            this.connectAdminEvents();
+            document.addEventListener('visibilitychange', () => {
+              if (document.hidden) {
+                this.disconnectAdminEvents();
+              } else if (this.currentUser && !this.currentUser.must_change_password) {
+                this.connectAdminEvents();
+              }
+            });
           }
+        },
+        connectAdminEvents() {
+          if (this._sse || document.hidden) return;
+          if (!this.currentUser || this.currentUser.must_change_password) return;
+          const url = (window.__kbApiBase || '') + '/api/v1/admin/events';
+          const es = new EventSource(url, { withCredentials: true });
+          this._sse = es;
+
+          es.onopen = () => {
+            this._sseRetryCount = 0;
+          };
+
+          es.addEventListener('tasks', (ev) => {
+            try {
+              const nextTasks = JSON.parse(ev.data);
+              const prevRunning = this.tasks.some(t => t.status === 'running' || t.status === 'pending');
+              this.tasks = nextTasks;
+              const nowRunning = this.tasks.some(t => t.status === 'running' || t.status === 'pending');
+              if (prevRunning && !nowRunning) this.refreshAll();
+            } catch {}
+          });
+
+          es.addEventListener('telemetry', (ev) => {
+            if (this.activeTab !== 'overview') return;
+            try {
+              this.telemetry = JSON.parse(ev.data);
+              this.$nextTick(() => this.renderTelemetryChart());
+            } catch {}
+          });
+
+          es.onerror = async () => {
+            this.disconnectAdminEvents();
+            if (document.hidden || !this.currentUser || this.currentUser.must_change_password) return;
+            this._sseRetryCount = (this._sseRetryCount || 0) + 1;
+            // 连续失败 3 次时探测登录态，防止 401/302 死循环重连
+            if (this._sseRetryCount >= 3) {
+              try {
+                const probe = await fetch('/api/auth/me');
+                if (probe.status === 401) {
+                  this.showToast('登录态已过期，请重新登录', 'warn');
+                  return;
+                }
+              } catch {}
+            }
+            const delayMs = Math.min(15000, 1000 * Math.pow(2, Math.min(this._sseRetryCount - 1, 4)));
+            this._sseTimer = setTimeout(() => this.connectAdminEvents(), delayMs);
+          };
+        },
+        disconnectAdminEvents() {
+          if (this._sseTimer) { clearTimeout(this._sseTimer); this._sseTimer = null; }
+          if (this._sse) { this._sse.close(); this._sse = null; }
         },
         async submitLogin() {
           this.authError = '';
