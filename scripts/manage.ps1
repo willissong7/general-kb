@@ -928,19 +928,50 @@ if ($Action -ne "menu") {
 }
 
 while ($true) {
+    $envPath = Join-Path $RepoRoot ".env"
+    $curAuth = Get-EnvValue -EnvPath $envPath -Key "AUTH_MODE" -Default "未初始化"
     Write-Host ""
     Write-Host "============================================================" -ForegroundColor Cyan
-    Write-Host "  General-KB Windows 统一运维入口" -ForegroundColor Cyan
+    Write-Host "  General-KB Windows 统一运维控制台" -NoNewline -ForegroundColor Cyan
+    Write-Host "  [认证: $curAuth]" -ForegroundColor Yellow
     Write-Host "============================================================" -ForegroundColor Cyan
-    Write-Host "  [1] 首次一键部署（环境检查 / 配置向导 / 数据库初始化 / 启动）" -ForegroundColor White
-    Write-Host "  [2] 启动服务（自动适配 GPU / CPU 模式）" -ForegroundColor White
-    Write-Host "  [3] 停止服务（安全停止，保留全部数据）" -ForegroundColor White
-    Write-Host "  [4] 重启服务（不重新构建镜像）" -ForegroundColor White
-    Write-Host "  [5] 重新构建并重启（拉取新代码后使用）" -ForegroundColor White
-    Write-Host "  [6] 查看服务状态、健康检查与外部 LLM 连通性" -ForegroundColor White
-    Write-Host "  [7] 仅环境预检（只读检查，不动配置与容器）" -ForegroundColor White
-    Write-Host "  [8] 切换认证模式（local 独立登录 / gateway 统一网关）" -ForegroundColor White
-    Write-Host "  [9] 开启局域网访问（自动提权放行 8088 / 8090 防火墙）" -ForegroundColor White
+    Write-Host "  [1] " -NoNewline -ForegroundColor Green
+    Write-Host "首次一键部署" -NoNewline -ForegroundColor Green
+    Write-Host "（环境检查 / 配置向导 / 数据库初始化 / 模型 / 启动）" -ForegroundColor Gray
+
+    Write-Host "  [2] " -NoNewline -ForegroundColor Green
+    Write-Host "启动服务" -NoNewline -ForegroundColor White
+    Write-Host "（自动适配 GPU / CPU 模式）" -ForegroundColor DarkGray
+
+    Write-Host "  [3] " -NoNewline -ForegroundColor Red
+    Write-Host "停止服务" -NoNewline -ForegroundColor Red
+    Write-Host "（安全停止，保留全部数据）" -ForegroundColor DarkGray
+
+    Write-Host "  [4] " -NoNewline -ForegroundColor Yellow
+    Write-Host "重启服务" -NoNewline -ForegroundColor Yellow
+    Write-Host "（不重新构建镜像）" -ForegroundColor DarkGray
+
+    Write-Host "  [5] " -NoNewline -ForegroundColor Blue
+    Write-Host "重新构建并重启" -NoNewline -ForegroundColor Cyan
+    Write-Host "（拉取新代码后使用）" -ForegroundColor DarkGray
+
+    Write-Host "  ----------------------------------------------------------" -ForegroundColor DarkGray
+
+    Write-Host "  [6] " -NoNewline -ForegroundColor Cyan
+    Write-Host "查看服务状态、健康检查与外部 LLM 连通性" -ForegroundColor White
+
+    Write-Host "  [7] " -NoNewline -ForegroundColor Cyan
+    Write-Host "仅环境预检" -NoNewline -ForegroundColor White
+    Write-Host "（只读检查，不动配置与容器）" -ForegroundColor DarkGray
+
+    Write-Host "  [8] " -NoNewline -ForegroundColor Magenta
+    Write-Host "切换认证模式" -NoNewline -ForegroundColor Magenta
+    Write-Host "（local 独立登录 / gateway 统一网关）" -ForegroundColor DarkGray
+
+    Write-Host "  [9] " -NoNewline -ForegroundColor DarkYellow
+    Write-Host "开启局域网访问" -NoNewline -ForegroundColor Yellow
+    Write-Host "（自动提权放行 8088 / 8090 防火墙）" -ForegroundColor DarkGray
+
     Write-Host "  [0] 退出" -ForegroundColor DarkGray
     Write-Host "============================================================" -ForegroundColor Cyan
 
