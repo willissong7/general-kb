@@ -1,0 +1,21 @@
+# 无 NVIDIA 独显环境专用覆盖配置（由 scripts/windows/deploy.ps1 与 start.bat 自动按需启用）
+# 手动使用方式：docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d
+services:
+  infinity-models:
+    command:
+      - v2
+      - --model-id
+      - ${INFINITY_EMBEDDING_PATH:-Qwen/Qwen3-Embedding-0.6B}
+      - --model-id
+      - ${INFINITY_RERANKER_PATH:-BAAI/bge-reranker-v2-m3}
+      - --port
+      - "7997"
+      - --device
+      - cpu
+    deploy: !reset null
+
+  kb-server:
+    deploy: !reset null
+
+  kb-ingest:
+    deploy: !reset null

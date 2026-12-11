@@ -12,6 +12,7 @@ data/server/
 data/raw_docs/*
 !data/raw_docs/.gitkeep
 dist/
+logs/
 .pytest_cache/
 .ki-marktree/
 .gemini/

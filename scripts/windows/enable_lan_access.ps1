@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    一键放行 Parenting-KB 局域网访问（端口 8088 /admin 与 8090 /chat）
+    一键放行 General-KB 局域网访问（端口 8088 /admin 与 8090 /chat）
 .DESCRIPTION
     自动请求管理员权限，兼容以下三种 Windows 运行环境：
     1. WSL2 Mirrored 模式：放行 Hyper-V 防火墙入站规则（WSL VMCreatorId）
@@ -26,7 +26,7 @@ if (-not $isAdmin) {
 }
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  Parenting-KB 局域网访问一键放行工具 (TCP $($Ports -join ', '))" -ForegroundColor Cyan
+Write-Host "  General-KB 局域网访问一键放行工具 (TCP $($Ports -join ', '))" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 # 1. 获取 Windows 局域网 IP
@@ -38,7 +38,7 @@ Write-Host "[1/4] 检测到本机局域网 IP: $($lanIPs -join ', ')" -Foregroun
 
 # 2. 放行 Windows Defender 防火墙入站（Any：同时兼容家庭 Wi-Fi 处于 Public / Private）
 Write-Host "[2/4] 配置 Windows 防火墙入站放行规则 (Profile=Any)..." -ForegroundColor Yellow
-$ruleName = "Parenting-KB LAN Access (8088, 8090)"
+$ruleName = "General-KB LAN Access (8088, 8090)"
 Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
 New-NetFirewallRule -DisplayName $ruleName `
     -Direction Inbound -Action Allow -Protocol TCP `
@@ -49,7 +49,7 @@ Write-Host "[ OK ] Windows 防火墙入站规则已生效 (Profile=Any)。" -For
 Write-Host "[3/4] 配置 WSL2 Hyper-V 防火墙规则（适配 Mirrored 网络模式）..." -ForegroundColor Yellow
 $wslCreatorId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
 if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
-    $hvRuleName = "ParentingKB-WSL2-LAN-Inbound"
+    $hvRuleName = "GeneralKB-WSL2-LAN-Inbound"
     Get-NetFirewallHyperVRule -Name $hvRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallHyperVRule -ErrorAction SilentlyContinue
     New-NetFirewallHyperVRule -Name $hvRuleName `
         -DisplayName $ruleName `
@@ -95,7 +95,7 @@ if ($primaryIP) {
     }
     Write-Host ""
     Write-Host "  手机 / 家人电脑请访问：" -ForegroundColor Cyan
-    Write-Host "    育儿问答台 (/chat) : http://${primaryIP}:8090/" -ForegroundColor White
+    Write-Host "    智能问答台 (/chat) : http://${primaryIP}:8090/" -ForegroundColor White
     Write-Host "    管理控制台 (/admin): http://${primaryIP}:8088/admin" -ForegroundColor White
 }
 Write-Host "============================================================" -ForegroundColor Green
