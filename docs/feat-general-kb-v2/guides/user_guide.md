@@ -72,7 +72,7 @@
 
 ## 4. 多端 MCP 客户端接入教程
 
-本系统通过 FastMCP 暴露三个标准工具（服务名与检索工具名由配置决定）：
+本系统通过 FastMCP 暴露三个标准工具（默认服务名 `local-kb`、检索工具名 `search_kb`；如需自定义，可在 `.env` 中配置 `MCP_SERVER_NAME` 与 `MCP_SEARCH_TOOL_NAME` 后执行 `docker compose up -d --no-deps kb-server` 生效）：
 - `<search_tool_name>(query, collection_name?, category?, source?, filters?, top_k?)`（默认 `search_kb`，育儿实例可配 `search_parenting_kb`）
 - `get_kb_schema(collection_name?)`（实时返回 Qdrant `payload_schema`、自定义字段与合法分类）
 - `list_kb_sources()`

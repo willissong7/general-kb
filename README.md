@@ -40,7 +40,7 @@
 | :--- | :--- | :--- |
 | 智能问答台 (`/chat`) | `http://localhost:8090/` | 全部注册成员登录（初始账号：`willis` 管理员 / `nami` 成员，初密 `123456`，首次登录强制改密） |
 | 管理与热配置控制台 (`/admin`) | `http://localhost:8088/admin` | 仅限 `admin` 角色（如 `willis`）登录访问 |
-| MCP Server (SSE) | `http://localhost:8088/mcp/sse` | 免登录，供外部 AI 客户端接入 |
+| MCP Server (SSE) | `http://localhost:8088/mcp/sse` | 免登录，供外部 AI 客户端接入（服务名/工具名可在 `.env` 中通过 `MCP_SERVER_NAME` / `MCP_SEARCH_TOOL_NAME` 配置） |
 | Qdrant Dashboard | `http://localhost:6333/dashboard` | 底层向量库管理面板 |
 | 公用 LLM 服务 *(独立部署)* | `http://localhost:8081/v1` | `local-llm-service` OpenAI 兼容接口 |
 | 公用 SearXNG *(独立部署)* | `http://localhost:8082/` | `local-searxng-service` 元搜索引擎 |
