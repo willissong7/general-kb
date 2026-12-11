@@ -30,6 +30,7 @@ $ErrorActionPreference = "Stop"
 $OutputEncoding = [System.Text.Encoding]::UTF8
 $env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
+$env:WSL_UTF8 = "1"
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $LogDir = Join-Path $RepoRoot "logs"
@@ -96,31 +97,41 @@ function Convert-ToWslPath {
 
 function Get-WslDistros {
     if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return @() }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
-        $raw = wsl.exe -l -q 2>$null
+        # 先检测 wsl 是否真正安装了发行版（未安装 WSL 时 wsl.exe 占位桩会打印帮助文档）
+        $raw = & wsl.exe -l -q 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $raw) { return @() }
         $list = @()
         foreach ($item in $raw) {
             $clean = ($item -replace "`0", "").Trim()
-            if ($clean -and $clean -notmatch "^docker-desktop") {
+            # 合法发行版名仅含字母/数字/点/下划线/横线，彻底过滤掉 wsl.exe 帮助或报错文本
+            if ($clean -match "^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$" -and $clean -notmatch "^docker-desktop") {
                 $list += $clean
             }
         }
         return $list
     } catch {
         return @()
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 }
 
 function Test-WslDocker {
     param([string]$DistroName)
     if ([string]::IsNullOrWhiteSpace($DistroName)) { return $false }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
-        wsl.exe -d $DistroName -u root -- bash -c "command -v docker >/dev/null 2>&1" 2>$null
-        if ($LASTEXITCODE -ne 0) { return $false }
-        wsl.exe -d $DistroName -u root -- bash -c "docker info >/dev/null 2>&1 || (service docker start >/dev/null 2>&1 && sleep 2 && docker info >/dev/null 2>&1)" 2>$null
-        return ($LASTEXITCODE -eq 0)
+        # 使用显式哨兵输出校验，防止未初始化的 wsl.exe 占位桩打印帮助并返回 ExitCode=0 误判
+        $probe = (& wsl.exe -d $DistroName -u root -- bash -c "command -v docker >/dev/null 2>&1 && (docker info >/dev/null 2>&1 || (service docker start >/dev/null 2>&1 && sleep 2 && docker info >/dev/null 2>&1)) && echo __WSL_DOCKER_OK__" 2>$null) -join "`n"
+        return ($LASTEXITCODE -eq 0 -and $probe -match "__WSL_DOCKER_OK__")
     } catch {
         return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 }
 
@@ -472,13 +483,17 @@ function Invoke-EnvCheckAndDeploy {
     }
 
     if ($ctx.Mode) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
         $composeVer = if ($ctx.Mode -eq "desktop") {
-            docker compose version 2>$null
+            (docker compose version 2>$null) -join " "
         } else {
-            wsl.exe -d $ctx.WslDistro -u root -- docker compose version 2>$null
+            (wsl.exe -d $ctx.WslDistro -u root -- docker compose version 2>$null) -join " "
         }
-        if ($LASTEXITCODE -eq 0) {
-            Write-Log "Docker Compose 可用: $composeVer" "OK"
+        $composeOk = ($LASTEXITCODE -eq 0 -and $composeVer -match "Docker Compose")
+        $ErrorActionPreference = $prevEap
+        if ($composeOk) {
+            Write-Log "Docker Compose 可用: $($composeVer.Trim())" "OK"
         } else {
             Write-Log "未检测到 'docker compose' v2 插件，请升级 Docker。" "ERROR"
             $MissingItems += "docker compose v2"
