@@ -12,13 +12,11 @@ from typing import Any, Optional
 import aiosqlite
 
 from kb_common.app_config import (
-    LlmRuntimeConfig,
     RetrievalParamsConfig,
     UnifiedDynamicConfig,
     is_masked_secret,
 )
 from kb_common.config import Settings
-from kb_common.config_presets import build_preset_config
 from kb_common.sql_loader import config_seed_sql_path, load_sql
 
 MAX_HISTORY_VERSIONS = 20
@@ -35,40 +33,6 @@ class ConfigStateSnapshot:
     jieba_dict_text: str
     updated_by: str
     updated_at: str
-
-
-def build_initial_config(
-    *,
-    preset_id: Optional[str] = None,
-    settings: Optional[Settings] = None,
-    llm_base_url: Optional[str] = None,
-    llm_model_name: Optional[str] = None,
-) -> tuple[UnifiedDynamicConfig, str]:
-    """Build initial UnifiedDynamicConfig directly from built-in presets + .env overrides (no YAML)."""
-    chosen_preset = (preset_id or os.getenv("INIT_PRESET", "general") or "general").strip()
-    try:
-        unified, jieba_text = build_preset_config(chosen_preset)
-    except KeyError:
-        unified, jieba_text = build_preset_config("general")
-
-    if settings is not None:
-        unified.retrieval = RetrievalParamsConfig(
-            default_top_k=settings.default_top_k,
-            low_confidence_threshold=settings.low_confidence_threshold,
-            prefetch_limit=settings.prefetch_limit,
-            parent_chunk_size=settings.parent_chunk_size,
-            child_chunk_size=settings.child_chunk_size,
-            child_chunk_overlap=settings.child_chunk_overlap,
-        )
-
-    base_url = llm_base_url or os.getenv("LLM_BASE_URL", "").strip() or unified.llm.base_url
-    model_name = llm_model_name or os.getenv("LLM_MODEL_NAME", "").strip() or unified.llm.model_name
-    unified.llm = LlmRuntimeConfig(
-        base_url=base_url,
-        model_name=model_name,
-        request_timeout=unified.llm.request_timeout,
-    )
-    return unified, jieba_text
 
 
 def _preserve_masked_secrets(

@@ -18,7 +18,3 @@ logs/
 .gemini/
 .claude/
 .codex/
-config/system.yaml
-config/kb_server.yaml
-config/kb_agent.yaml
-config/jieba_dict.txt
