@@ -21,16 +21,18 @@
 
 ---
 
-## 一键部署与日常运维（Windows）
+## 一键部署与日常运维（Windows 统一入口）
 
-| 操作 | Windows 命令 / 脚本 | 说明 |
-| :--- | :--- | :--- |
-| **首次一键部署**（环境检查、配置引导、离线模型、启动与健康检查） | `scripts\windows\deploy.bat` | 自动兼容 **Docker Desktop** 与 **WSL2 Linux Docker**；缺失依赖经确认后引导安装 |
-| **仅环境预检（不改动配置与容器）** | `powershell -ExecutionPolicy Bypass -File scripts\windows\deploy.ps1 -CheckOnly` | 检查 Docker / GPU / Python / 端口占用并生成日志 |
-| **开启局域网访问**（放行 8088 / 8090） | `scripts\windows\enable_lan_access.bat` | 自动提权放行 Windows 与 WSL2 Hyper-V 防火墙 |
-| **日常启动** | `scripts\windows\start.bat` | 自动识别 Docker Desktop 或 WSL2 启动全部容器 |
-| **日常停止** | `scripts\windows\stop.bat` | 安全停止容器（`data/` 数据完整保留） |
-| **单独下载 Embedding/Reranker 模型** | `python scripts\common\download_models.py --skip-llm` | 跳过 5GB LLM，仅下载向量与精排模型 |
+双击运行 **`scripts\windows\manage.bat`** 即可打开交互式中文导航菜单，所有安装与运维操作统一收敛在一个入口内（自动兼容 Docker Desktop / WSL2 及 GPU / CPU 模式）：
+
+| 菜单 / 命令行直达 | 说明 |
+| :--- | :--- |
+| `scripts\windows\manage.bat` | 打开交互式导航菜单（推荐双击使用） |
+| `scripts\windows\manage.bat deploy` | 首次一键部署（环境检查、缺失依赖确认安装、`.env` 引导、离线模型、启动与健康检查） |
+| `scripts\windows\manage.bat start` / `stop` / `restart` | 日常启动 / 安全停止 / 重启全部容器（自动适配 GPU / CPU） |
+| `scripts\windows\manage.bat status` | 查看容器状态、健康接口与访问地址 |
+| `scripts\windows\manage.bat check` | 仅环境预检（只读，不改动配置与容器） |
+| `scripts\windows\manage.bat lan` | 开启局域网访问（自动提权放行 8088 / 8090 防火墙） |
 
 ---
 

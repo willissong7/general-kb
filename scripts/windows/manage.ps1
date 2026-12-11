@@ -1,0 +1,738 @@
+﻿<#
+.SYNOPSIS
+    General-KB Windows 统一运维入口脚本（导航菜单 + 命令行直达）
+.DESCRIPTION
+    将首次一键部署、服务启动、停止、重启、状态查看、环境预检与局域网防火墙放行
+    统一收敛至单一入口。双击 manage.bat 进入交互式导航菜单，也支持传入 -Action 直达。
+    自动兼容 Docker Desktop 与 WSL2 Linux Docker Engine，以及 NVIDIA GPU / 纯 CPU 模式。
+.PARAMETER Action
+    可选操作：menu（默认导航菜单）| deploy | start | stop | restart | status | check | lan
+.PARAMETER SkipModels
+    仅 deploy 生效：跳过 ModelScope 离线下载（改为容器启动时在线拉取）。
+.PARAMETER CpuOnly
+    强制纯 CPU 模式（启用 docker-compose.cpu.yml，不请求 NVIDIA GPU）。
+.PARAMETER WslDistro
+    指定 WSL2 发行版名称（留空则自动探测）。
+.PARAMETER AutoApprove
+    非交互模式：自动确认依赖安装提示。
+#>
+param(
+    [ValidateSet("menu", "deploy", "start", "stop", "restart", "status", "check", "lan")]
+    [string]$Action = "menu",
+    [switch]$SkipModels,
+    [switch]$CpuOnly,
+    [string]$WslDistro = "",
+    [switch]$AutoApprove
+)
+
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$LogDir = Join-Path $RepoRoot "logs"
+if (-not (Test-Path $LogDir)) {
+    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+}
+$Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$LogFile = Join-Path $LogDir "manage-$Timestamp.log"
+
+# ==============================================================================
+# 通用工具函数
+# ==============================================================================
+function Write-Log {
+    param(
+        [string]$Message,
+        [ValidateSet("INFO", "OK", "WARN", "ERROR", "STEP")]
+        [string]$Level = "INFO"
+    )
+    $now = Get-Date -Format "HH:mm:ss"
+    $line = "[$now] [$Level] $Message"
+    Add-Content -Path $LogFile -Value $line -Encoding UTF8
+
+    $color = switch ($Level) {
+        "OK"    { "Green" }
+        "WARN"  { "Yellow" }
+        "ERROR" { "Red" }
+        "STEP"  { "Cyan" }
+        default { "White" }
+    }
+    Write-Host $line -ForegroundColor $color
+}
+
+function Confirm-Action {
+    param(
+        [string]$PromptText,
+        [bool]$DefaultYes = $true
+    )
+    if ($AutoApprove) {
+        Write-Log "AutoApprove 已开启，自动确认：$PromptText" "INFO"
+        return $true
+    }
+    $hint = if ($DefaultYes) { "[Y/n]" } else { "[y/N]" }
+    $ans = Read-Host "$PromptText $hint"
+    if ([string]::IsNullOrWhiteSpace($ans)) { return $DefaultYes }
+    return ($ans.Trim().ToLower() -in @("y", "yes"))
+}
+
+function Convert-ToWslPath {
+    param([string]$WinPath)
+    $drive = $WinPath.Substring(0, 1).ToLower()
+    $rest = $WinPath.Substring(2).Replace("\", "/")
+    return "/mnt/$drive$rest"
+}
+
+function Get-WslDistros {
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return @() }
+    try {
+        $raw = wsl.exe -l -q 2>$null
+        $list = @()
+        foreach ($item in $raw) {
+            $clean = ($item -replace "`0", "").Trim()
+            if ($clean -and $clean -notmatch "^docker-desktop") {
+                $list += $clean
+            }
+        }
+        return $list
+    } catch {
+        return @()
+    }
+}
+
+function Test-WslDocker {
+    param([string]$DistroName)
+    if ([string]::IsNullOrWhiteSpace($DistroName)) { return $false }
+    try {
+        wsl.exe -d $DistroName -u root -- bash -c "command -v docker >/dev/null 2>&1" 2>$null
+        if ($LASTEXITCODE -ne 0) { return $false }
+        wsl.exe -d $DistroName -u root -- bash -c "docker info >/dev/null 2>&1 || (service docker start >/dev/null 2>&1 && sleep 2 && docker info >/dev/null 2>&1)" 2>$null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    }
+}
+
+function Resolve-DockerContext {
+    $ctx = @{
+        Mode       = ""
+        WslDistro  = $WslDistro
+        HasGpu     = $false
+        UseCpuMode = [bool]$CpuOnly
+        Version    = ""
+    }
+
+    # 1. 优先宿主机 Docker Desktop
+    if (Get-Command docker.exe -ErrorAction SilentlyContinue) {
+        $null = docker info 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $ctx.Mode = "desktop"
+            $ctx.Version = (docker --version 2>$null)
+        }
+    }
+
+    # 2. 回退 WSL2 Linux Docker Engine
+    if (-not $ctx.Mode) {
+        $distros = Get-WslDistros
+        $candidates = if ($ctx.WslDistro) { @($ctx.WslDistro) } else { $distros }
+        foreach ($d in $candidates) {
+            if (Test-WslDocker -DistroName $d) {
+                $ctx.Mode = "wsl"
+                $ctx.WslDistro = $d
+                $ctx.Version = (wsl.exe -d $d -u root -- docker --version 2>$null)
+                break
+            }
+        }
+    }
+
+    # 3. GPU / CPU 模式自动判定
+    if (-not $CpuOnly -and (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue)) {
+        $gpuInfo = nvidia-smi.exe --query-gpu=name,memory.total --format=csv,noheader 2>$null
+        if ($LASTEXITCODE -eq 0 -and $gpuInfo) {
+            $ctx.HasGpu = $true
+        }
+    }
+    if (-not $ctx.HasGpu) {
+        $ctx.UseCpuMode = $true
+    } elseif ($ctx.Mode -eq "wsl") {
+        $wslCtk = wsl.exe -d $ctx.WslDistro -u root -- bash -c "command -v nvidia-ctk >/dev/null 2>&1 && echo OK || echo MISSING" 2>$null
+        if ($wslCtk -notmatch "OK") {
+            $ctx.UseCpuMode = $true
+        }
+    }
+
+    return $ctx
+}
+
+function Get-ComposePrefix {
+    param([hashtable]$Ctx)
+    if ($Ctx.UseCpuMode) {
+        return "docker compose -f docker-compose.yml -f docker-compose.cpu.yml"
+    }
+    return "docker compose"
+}
+
+function Invoke-DockerCommand {
+    param(
+        [hashtable]$Ctx,
+        [string]$Command
+    )
+    if (-not $Ctx.Mode) {
+        throw "未检测到可用的 Docker 运行环境，请先执行「首次一键部署」安装并配置 Docker。"
+    }
+    if ($Ctx.Mode -eq "desktop") {
+        Write-Log "执行宿主机命令: $Command" "INFO"
+        Push-Location $RepoRoot
+        try {
+            Invoke-Expression $Command 2>&1 | ForEach-Object {
+                $t = $_.ToString()
+                Write-Host $t
+                Add-Content -Path $LogFile -Value $t -Encoding UTF8
+            }
+            if ($LASTEXITCODE -ne 0) {
+                throw "Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
+            }
+        } finally {
+            Pop-Location
+        }
+    } else {
+        $wslRepo = Convert-ToWslPath $RepoRoot
+        $bashCmd = "cd '$wslRepo' && $Command"
+        Write-Log "执行 WSL2 ($($Ctx.WslDistro)) 命令: $Command" "INFO"
+        & wsl.exe -d $Ctx.WslDistro -u root -- bash -c $bashCmd 2>&1 | ForEach-Object {
+            $t = $_.ToString()
+            Write-Host $t
+            Add-Content -Path $LogFile -Value $t -Encoding UTF8
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "WSL2 Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
+        }
+    }
+}
+
+function Find-WorkingPython {
+    foreach ($candidate in @("python", "python3")) {
+        $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
+        if (-not $cmd) { continue }
+        if ($cmd.Source -like "*WindowsApps*") { continue }
+        try {
+            $verOut = & $cmd.Source --version 2>&1
+            if ($LASTEXITCODE -eq 0 -and $verOut -match "Python\s+(\d+)\.(\d+)") {
+                if ([int]$Matches[1] -ge 3 -and [int]$Matches[2] -ge 10) {
+                    return @{ Exe = $cmd.Source; Version = $verOut.ToString().Trim() }
+                }
+            }
+        } catch {}
+    }
+    return $null
+}
+
+function Set-EnvValue {
+    param(
+        [string]$EnvPath,
+        [string]$Key,
+        [string]$Value
+    )
+    $lines = Get-Content -Path $EnvPath -Encoding UTF8
+    $pattern = "^\s*#?\s*$([regex]::Escape($Key))\s*="
+    $replaced = $false
+    $newLines = foreach ($line in $lines) {
+        if (-not $replaced -and $line -match $pattern) {
+            $replaced = $true
+            "$Key=$Value"
+        } else {
+            $line
+        }
+    }
+    if (-not $replaced) { $newLines += "$Key=$Value" }
+    [System.IO.File]::WriteAllLines($EnvPath, $newLines, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Test-PortInUse {
+    param([int]$Port)
+    if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    try {
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        $ar = $tcp.BeginConnect("127.0.0.1", $Port, $null, $null)
+        $connected = ($ar.AsyncWaitHandle.WaitOne(150, $false) -and $tcp.Connected)
+        $tcp.Close()
+        return $connected
+    } catch {
+        return $false
+    }
+}
+
+function Show-AccessUrls {
+    Write-Log "------------------------------------------------------------" "STEP"
+    Write-Log "  智能问答台 (/chat) : http://localhost:8090/" "OK"
+    Write-Log "  管理控制台 (/admin): http://localhost:8088/admin" "OK"
+    Write-Log "  MCP SSE 接入点     : http://localhost:8088/mcp/sse" "OK"
+    Write-Log "  默认管理员账号     : willis / 123456（请及时在管理后台修改）" "INFO"
+    Write-Log "  完整日志文件       : $LogFile" "INFO"
+    Write-Log "------------------------------------------------------------" "STEP"
+}
+
+function Wait-ServicesHealthy {
+    param([int]$MaxWaitSec = 180)
+    Write-Log "等待服务健康检查就绪（首次加载模型约需 30~90 秒）..." "STEP"
+    $elapsed = 0
+    $kbReady = $false
+    $agentReady = $false
+
+    while ($elapsed -lt $MaxWaitSec) {
+        if (-not $kbReady) {
+            try {
+                $r1 = Invoke-RestMethod -Uri "http://127.0.0.1:8088/health" -TimeoutSec 3
+                if ($r1.status -eq "ok") {
+                    $kbReady = $true
+                    Write-Log "KB-Server (:8088) 健康检查通过" "OK"
+                }
+            } catch {}
+        }
+        if (-not $agentReady) {
+            try {
+                $r2 = Invoke-RestMethod -Uri "http://127.0.0.1:8090/health" -TimeoutSec 3
+                if ($r2.status -eq "ok") {
+                    $agentReady = $true
+                    Write-Log "KB-Agent (:8090) 健康检查通过" "OK"
+                }
+            } catch {}
+        }
+        if ($kbReady -and $agentReady) { return $true }
+        Start-Sleep -Seconds 5
+        $elapsed += 5
+        if (($elapsed % 15) -eq 0) {
+            Write-Log "已等待 ${elapsed}s / ${MaxWaitSec}s（kb-server=$kbReady, kb-agent=$agentReady）..." "INFO"
+        }
+    }
+    return $false
+}
+
+# ==============================================================================
+# 业务动作实现
+# ==============================================================================
+
+function Invoke-EnvCheckAndDeploy {
+    param([switch]$CheckOnlyMode)
+
+    Write-Log "============================================================" "STEP"
+    if ($CheckOnlyMode) {
+        Write-Log "  General-KB 环境预检（只读模式，不修改配置与容器）" "STEP"
+    } else {
+        Write-Log "  General-KB Windows 一键部署（Local 模式）" "STEP"
+    }
+    Write-Log "  项目目录: $RepoRoot" "INFO"
+    Write-Log "  日志文件: $LogFile" "INFO"
+    Write-Log "============================================================" "STEP"
+
+    $MissingItems = @()
+
+    # [1/9] 系统与磁盘
+    Write-Log "[1/9] 检查 Windows 系统版本、磁盘空间与 winget..." "STEP"
+    $os = Get-CimInstance Win32_OperatingSystem
+    Write-Log "操作系统: $($os.Caption) ($($os.Version))" "OK"
+
+    $driveLetter = $RepoRoot.Substring(0, 1)
+    $psDrive = Get-PSDrive -Name $driveLetter -ErrorAction SilentlyContinue
+    if ($psDrive) {
+        $freeGB = [math]::Round($psDrive.Free / 1GB, 1)
+        $lvl = if ($freeGB -lt 15) { "WARN" } else { "OK" }
+        Write-Log "盘符 ${driveLetter}: 剩余空间 ${freeGB} GB（建议 >= 15 GB）" $lvl
+    }
+    $HasWinget = [bool](Get-Command winget.exe -ErrorAction SilentlyContinue)
+    Write-Log ($(if ($HasWinget) { "winget 包管理器可用" } else { "未检测到 winget（缺失依赖需手动安装）" })) $(if ($HasWinget) { "OK" } else { "WARN" })
+
+    # [2/9] Docker 双模式检查
+    Write-Log "[2/9] 检查 Docker 运行环境（自动兼容 Docker Desktop 与 WSL2 Linux Docker）..." "STEP"
+    $ctx = Resolve-DockerContext
+    if ($ctx.Mode -eq "desktop") {
+        Write-Log "检测到宿主机 Docker Desktop 可用: $($ctx.Version)" "OK"
+    } elseif ($ctx.Mode -eq "wsl") {
+        Write-Log "检测到 WSL2 ($($ctx.WslDistro)) 内 Linux Docker Engine 可用: $($ctx.Version)" "OK"
+    } else {
+        $MissingItems += "Docker (Docker Desktop 或 WSL2 Linux Docker)"
+        if ($CheckOnlyMode) {
+            Write-Log "未检测到可用的 Docker 环境（Docker Desktop 与 WSL2 Docker 均未就绪）" "ERROR"
+        } else {
+            Write-Log "未检测到可用的 Docker 运行环境，请选择安装方式：" "WARN"
+            Write-Host "  [1] 安装 Docker Desktop for Windows（图形界面、自动内置 Linux 引擎与 GPU 支持，最省心）" -ForegroundColor Cyan
+            Write-Host "  [2] 安装 WSL2 (Ubuntu-24.04) + Linux Docker Engine（轻量、无桌面版授权限制）" -ForegroundColor Cyan
+            Write-Host "  [N] 暂不安装并返回" -ForegroundColor DarkGray
+            $choice = Read-Host "请选择 [1/2/N]（默认 1）"
+            if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "1" }
+
+            if ($choice -eq "1") {
+                if (-not $HasWinget) {
+                    Write-Log "无 winget，请手动下载 https://www.docker.com/products/docker-desktop/ 安装后重试。" "ERROR"
+                    return
+                }
+                if (-not (Confirm-Action "确认通过 winget 安装 Docker Desktop (Docker.DockerDesktop)？")) { return }
+                Write-Log "正在安装 Docker Desktop..." "INFO"
+                winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+                Write-Log "Docker Desktop 安装完成。请手动启动 Docker Desktop 等待引擎就绪，再重新运行 manage.bat。" "WARN"
+                return
+            } elseif ($choice -eq "2") {
+                $distros = Get-WslDistros
+                $targetDistro = if ($distros.Count -gt 0) { $distros[0] } else { "Ubuntu-24.04" }
+                if ($distros.Count -eq 0) {
+                    if (-not (Confirm-Action "未检测到 WSL2 发行版，确认执行 'wsl --install -d Ubuntu-24.04'？")) { return }
+                    wsl.exe --install -d Ubuntu-24.04
+                    Write-Log "WSL2 安装已触发。如提示重启电脑，请重启并完成 Ubuntu 初始化后再运行 manage.bat。" "WARN"
+                    return
+                }
+                if (-not (Confirm-Action "确认在 WSL2 ($targetDistro) 内安装 Linux Docker Engine？")) { return }
+                wsl.exe -d $targetDistro -u root -- bash -c "curl -fsSL https://get.docker.com | sh && service docker start"
+                $ctx = Resolve-DockerContext
+                if (-not $ctx.Mode) {
+                    Write-Log "WSL2 Docker 安装后未能启动，请参考 scripts\windows\deploy_windows.md。" "ERROR"
+                    return
+                }
+                Write-Log "WSL2 ($($ctx.WslDistro)) Docker Engine 安装并启动成功！" "OK"
+            } else {
+                Write-Log "已取消 Docker 安装。" "WARN"
+                return
+            }
+        }
+    }
+
+    if ($ctx.Mode) {
+        $composeVer = if ($ctx.Mode -eq "desktop") {
+            docker compose version 2>$null
+        } else {
+            wsl.exe -d $ctx.WslDistro -u root -- docker compose version 2>$null
+        }
+        if ($LASTEXITCODE -eq 0) {
+            Write-Log "Docker Compose 可用: $composeVer" "OK"
+        } else {
+            Write-Log "未检测到 'docker compose' v2 插件，请升级 Docker。" "ERROR"
+            $MissingItems += "docker compose v2"
+            if (-not $CheckOnlyMode) { return }
+        }
+    }
+
+    # [3/9] GPU / CPU 模式
+    Write-Log "[3/9] 检查 NVIDIA GPU 与容器加速模式..." "STEP"
+    if ($CpuOnly) {
+        Write-Log "已指定 -CpuOnly，将强制使用纯 CPU 模式 (docker-compose.cpu.yml)" "INFO"
+    } elseif ($ctx.HasGpu) {
+        $gpuInfo = (nvidia-smi.exe --query-gpu=name,memory.total --format=csv,noheader 2>$null).Trim()
+        Write-Log "检测到 NVIDIA 显卡: $gpuInfo" "OK"
+        if ($ctx.UseCpuMode -and $ctx.Mode -eq "wsl") {
+            Write-Log "WSL2 ($($ctx.WslDistro)) 尚未安装 nvidia-ctk，本次自动回退 CPU 模式 (docker-compose.cpu.yml)" "WARN"
+        } else {
+            Write-Log "GPU 直通就绪，将使用 NVIDIA GPU 加速模式" "OK"
+        }
+    } else {
+        Write-Log "未检测到 NVIDIA 显卡：将自动启用 CPU 兼容模式 (docker-compose.cpu.yml)" "WARN"
+    }
+
+    # [4/9] Python 3.10+
+    Write-Log "[4/9] 检查 Python 3.10+ 运行环境（用于离线下载模型）..." "STEP"
+    $PyInfo = Find-WorkingPython
+    $effectiveSkipModels = [bool]$SkipModels
+    if ($PyInfo) {
+        Write-Log "检测到 Python: $($PyInfo.Version) ($($PyInfo.Exe))" "OK"
+    } else {
+        $MissingItems += "Python 3.10+（可选）"
+        if ($CheckOnlyMode) {
+            Write-Log "未检测到 Python 3.10+（仅离线模型下载需要；无 Python 也可在线拉取模型）" "WARN"
+        } elseif ($effectiveSkipModels) {
+            Write-Log "未检测到 Python，已指定 -SkipModels，跳过安装。" "INFO"
+        } else {
+            if ($HasWinget -and (Confirm-Action "未检测到 Python 3.10+，确认通过 winget 安装 Python 3.11？（选 N 将跳过离线下载改用在线拉取）")) {
+                winget install -e --id Python.Python.3.11 --accept-package-agreements --accept-source-agreements
+                $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+                $PyInfo = Find-WorkingPython
+                if (-not $PyInfo) {
+                    Write-Log "Python 已安装但 PATH 尚未刷新，本次将由容器启动时在线拉取模型。" "WARN"
+                    $effectiveSkipModels = $true
+                }
+            } else {
+                Write-Log "跳过 Python 安装，将由 infinity-models 容器在线拉取模型。" "INFO"
+                $effectiveSkipModels = $true
+            }
+        }
+    }
+
+    # [5/9] 端口检查
+    Write-Log "[5/9] 检查核心服务端口 (6333, 7997, 8088, 8090)..." "STEP"
+    foreach ($item in @(
+        @{ Port = 6333; Service = "Qdrant 向量库" },
+        @{ Port = 7997; Service = "Infinity 模型推理" },
+        @{ Port = 8088; Service = "KB-Server 管理后台与 MCP" },
+        @{ Port = 8090; Service = "KB-Agent 智能问答台" }
+    )) {
+        if (Test-PortInUse -Port $item.Port) {
+            Write-Log "端口 $($item.Port) ($($item.Service)) 当前已被监听（若为本系统已有容器可忽略）" "WARN"
+        } else {
+            Write-Log "端口 $($item.Port) ($($item.Service)) 空闲" "OK"
+        }
+    }
+
+    if ($CheckOnlyMode) {
+        Write-Host ""
+        if ($MissingItems.Count -eq 0) {
+            Write-Log "环境预检全部通过！可随时选择 [1] 开始一键部署。" "OK"
+        } else {
+            Write-Log "环境预检完成，缺失项: $($MissingItems -join ', ')" "WARN"
+        }
+        Write-Log "日志文件: $LogFile" "INFO"
+        return
+    }
+
+    # [6/9] .env 配置（Local 模式 + 外部 LLM 引导）
+    Write-Log "[6/9] 检查并生成 .env 配置文件（Local 模式）..." "STEP"
+    $EnvFile = Join-Path $RepoRoot ".env"
+    $EnvExample = Join-Path $RepoRoot ".env.example"
+    if (Test-Path $EnvFile) {
+        Write-Log "已存在 .env 文件，保持现有配置不变" "OK"
+    } else {
+        Copy-Item -Path $EnvExample -Destination $EnvFile -Force
+        Set-EnvValue -EnvPath $EnvFile -Key "AUTH_MODE" -Value "local"
+
+        Write-Host ""
+        Write-Log "开始交互式配置（直接回车采用默认值，后续均可在 /admin 管理后台随时修改）：" "INFO"
+        Write-Host "  可选业务预设: [1] general (通用知识库，默认)  [2] parenting (科学育儿)  [3] tech_docs (技术文档)" -ForegroundColor Cyan
+        $presetChoice = Read-Host "  请选择初始知识库预设 [1/2/3]（默认 1）"
+        $presetVal = switch ($presetChoice.Trim()) { "2" { "parenting" } "3" { "tech_docs" } default { "general" } }
+        Set-EnvValue -EnvPath $EnvFile -Key "INIT_PRESET" -Value $presetVal
+
+        $llmUrl = Read-Host "  请输入外部 OpenAI 兼容 LLM API 地址（默认 http://host.docker.internal:8081/v1）"
+        if ([string]::IsNullOrWhiteSpace($llmUrl)) { $llmUrl = "http://host.docker.internal:8081/v1" }
+        Set-EnvValue -EnvPath $EnvFile -Key "LLM_BASE_URL" -Value $llmUrl.Trim()
+
+        $llmModel = Read-Host "  请输入 LLM 模型名称（默认 Qwen3-8B-Q4_K_M）"
+        if ([string]::IsNullOrWhiteSpace($llmModel)) { $llmModel = "Qwen3-8B-Q4_K_M" }
+        Set-EnvValue -EnvPath $EnvFile -Key "LLM_MODEL_NAME" -Value $llmModel.Trim()
+
+        Write-Log "已生成 .env（AUTH_MODE=local, INIT_PRESET=$presetVal, LLM_BASE_URL=$llmUrl, LLM_MODEL_NAME=$llmModel）" "OK"
+    }
+
+    foreach ($sub in @("data\qdrant", "data\models", "data\server", "data\agent", "data\raw_docs")) {
+        $dir = Join-Path $RepoRoot $sub
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    }
+
+    # [7/9] Embedding + Reranker 模型下载
+    Write-Log "[7/9] 检查 Embedding & Reranker 本地模型权重..." "STEP"
+    $EmbDir = Join-Path $RepoRoot "data\models\embedding\Qwen\Qwen3-Embedding-0.6B"
+    $RerankDir = Join-Path $RepoRoot "data\models\reranking\BAAI\bge-reranker-v2-m3"
+    if ((Test-Path $EmbDir) -and (Test-Path $RerankDir)) {
+        Write-Log "本地 Embedding 与 Reranker 模型目录均已就绪，跳过下载" "OK"
+    } elseif ($effectiveSkipModels -or (-not $PyInfo)) {
+        Write-Log "跳过本地离线下载（将由 infinity-models 启动时自动在线拉取）" "INFO"
+    } else {
+        & $PyInfo.Exe -c "import modelscope" 2>$null
+        $hasMs = ($LASTEXITCODE -eq 0)
+        if (-not $hasMs -and (Confirm-Action "尚未安装 modelscope 包（用于国内高速下载 Embedding/Reranker 模型），确认安装？")) {
+            & $PyInfo.Exe -m pip install -U modelscope 2>&1 | ForEach-Object { Add-Content -Path $LogFile -Value $_.ToString() -Encoding UTF8 }
+            $hasMs = ($LASTEXITCODE -eq 0)
+        }
+        if ($hasMs) {
+            Write-Log "开始下载 Embedding + Reranker 权重（--skip-llm，不下载 5GB LLM）..." "INFO"
+            & $PyInfo.Exe (Join-Path $RepoRoot "scripts\common\download_models.py") --skip-llm 2>&1 | ForEach-Object {
+                $t = $_.ToString()
+                Write-Host $t
+                Add-Content -Path $LogFile -Value $t -Encoding UTF8
+            }
+        }
+    }
+    if ((Test-Path $EmbDir) -and (Test-Path $RerankDir)) {
+        Set-EnvValue -EnvPath $EnvFile -Key "INFINITY_EMBEDDING_PATH" -Value "/data/models/embedding/Qwen/Qwen3-Embedding-0.6B"
+        Set-EnvValue -EnvPath $EnvFile -Key "INFINITY_RERANKER_PATH" -Value "/data/models/reranking/BAAI/bge-reranker-v2-m3"
+        Write-Log "已在 .env 启用本地离线模型挂载路径" "OK"
+    }
+
+    # [8/9] 构建并启动容器
+    Write-Log "[8/9] 构建并启动 4 核心服务容器..." "STEP"
+    $prefix = Get-ComposePrefix -Ctx $ctx
+    Write-Log "运行模式: $(if ($ctx.UseCpuMode) { 'CPU 兼容模式 (docker-compose.cpu.yml)' } else { 'NVIDIA GPU 加速模式' })" "INFO"
+    Invoke-DockerCommand -Ctx $ctx -Command "$prefix up -d --build"
+
+    # [9/9] 健康检查与汇总
+    Write-Log "[9/9] 执行服务健康检查..." "STEP"
+    $ok = Wait-ServicesHealthy -MaxWaitSec 180
+    if ($ok) {
+        Write-Log "General-KB 部署成功！" "OK"
+    } else {
+        Write-Log "容器已启动，但部分服务仍在加载模型，可稍后在菜单选择 [5] 查看状态。" "WARN"
+    }
+    Show-AccessUrls
+}
+
+function Invoke-StartServices {
+    Write-Log "正在启动 General-KB 全部核心容器..." "STEP"
+    $ctx = Resolve-DockerContext
+    $prefix = Get-ComposePrefix -Ctx $ctx
+    Write-Log "Docker 环境: $($ctx.Mode) | 模式: $(if ($ctx.UseCpuMode) { 'CPU' } else { 'GPU' })" "INFO"
+    Invoke-DockerCommand -Ctx $ctx -Command "$prefix up -d"
+    Invoke-DockerCommand -Ctx $ctx -Command "docker compose ps"
+    Show-AccessUrls
+}
+
+function Invoke-StopServices {
+    Write-Log "正在安全停止 General-KB 全部容器（data/ 数据完整保留）..." "STEP"
+    $ctx = Resolve-DockerContext
+    Invoke-DockerCommand -Ctx $ctx -Command "docker compose down"
+    Write-Log "服务已安全停止。" "OK"
+}
+
+function Invoke-RestartServices {
+    Write-Log "正在重启 General-KB 全部核心容器..." "STEP"
+    $ctx = Resolve-DockerContext
+    $prefix = Get-ComposePrefix -Ctx $ctx
+    Invoke-DockerCommand -Ctx $ctx -Command "docker compose down"
+    Invoke-DockerCommand -Ctx $ctx -Command "$prefix up -d"
+    $ok = Wait-ServicesHealthy -MaxWaitSec 120
+    if ($ok) { Write-Log "服务重启完成并全部健康。" "OK" }
+    Show-AccessUrls
+}
+
+function Invoke-ShowStatus {
+    Write-Log "查询 General-KB 运行状态与健康接口..." "STEP"
+    $ctx = Resolve-DockerContext
+    if ($ctx.Mode) {
+        Write-Log "Docker 运行环境: $($ctx.Mode) $(if ($ctx.WslDistro) { "($($ctx.WslDistro))" }) | 加速模式: $(if ($ctx.UseCpuMode) { 'CPU' } else { 'GPU' })" "INFO"
+        Invoke-DockerCommand -Ctx $ctx -Command "docker compose ps"
+    } else {
+        Write-Log "未检测到运行中的 Docker 环境。" "WARN"
+    }
+    foreach ($ep in @(
+        @{ Name = "KB-Server (:8088)"; Url = "http://127.0.0.1:8088/health" },
+        @{ Name = "KB-Agent  (:8090)"; Url = "http://127.0.0.1:8090/health" }
+    )) {
+        try {
+            $res = Invoke-RestMethod -Uri $ep.Url -TimeoutSec 3
+            Write-Log "$($ep.Name) -> status=$($res.status)" "OK"
+        } catch {
+            Write-Log "$($ep.Name) -> 未就绪或未启动" "WARN"
+        }
+    }
+    Show-AccessUrls
+}
+
+function Invoke-LanAccess {
+    $Ports = @(8088, 8090)
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator
+    )
+    if (-not $isAdmin) {
+        Write-Log "配置 Windows / Hyper-V 防火墙需要管理员权限，正在弹出 UAC 授权窗口..." "WARN"
+        $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Action lan"
+        Start-Process powershell -Verb RunAs -ArgumentList $argList -Wait
+        return
+    }
+
+    Write-Log "============================================================" "STEP"
+    Write-Log "  General-KB 局域网访问放行 (TCP $($Ports -join ', '))" "STEP"
+    Write-Log "============================================================" "STEP"
+
+    $lanIPs = Get-NetIPAddress -AddressFamily IPv4 |
+        Where-Object { $_.InterfaceAlias -notmatch "Loopback|WSL|vEthernet|VMware|xray" -and $_.IPAddress -notmatch "^169\.254" } |
+        Select-Object -ExpandProperty IPAddress
+    $primaryIP = ($lanIPs | Select-Object -First 1)
+    Write-Log "[1/4] 本机局域网 IP: $($lanIPs -join ', ')" "OK"
+
+    Write-Log "[2/4] 配置 Windows Defender 防火墙入站放行 (Profile=Any)..." "INFO"
+    $ruleName = "General-KB LAN Access (8088, 8090)"
+    Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Ports -Profile Any | Out-Null
+    Write-Log "Windows 防火墙规则已生效" "OK"
+
+    Write-Log "[3/4] 配置 WSL2 Hyper-V 防火墙入站规则..." "INFO"
+    if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
+        $hvRuleName = "GeneralKB-WSL2-LAN-Inbound"
+        Get-NetFirewallHyperVRule -Name $hvRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallHyperVRule -ErrorAction SilentlyContinue
+        New-NetFirewallHyperVRule -Name $hvRuleName -DisplayName $ruleName -VMCreatorId "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}" -Direction Inbound -Action Allow -Protocol TCP -LocalPorts ($Ports | ForEach-Object { "$_" }) -Profiles Any | Out-Null
+        Write-Log "Hyper-V 防火墙规则已生效" "OK"
+    } else {
+        Write-Log "当前 Windows 版本无 Hyper-V 防火墙 Cmdlet，跳过" "INFO"
+    }
+
+    Write-Log "[4/4] 检测 WSL2 网络模式（NAT 模式自动补配 portproxy）..." "INFO"
+    $distros = Get-WslDistros
+    $targetDistro = if ($WslDistro) { $WslDistro } elseif ($distros.Count -gt 0) { $distros[0] } else { "" }
+    if ($targetDistro) {
+        try {
+            $wslIpsRaw = (wsl.exe -d $targetDistro -u root -- hostname -I 2>$null)
+            $wslIps = ($wslIpsRaw -split "\s+") | Where-Object { $_ -match "^\d+\.\d+\.\d+\.\d+$" }
+            if ($primaryIP -and ($wslIps -contains $primaryIP)) {
+                Write-Log "WSL2 处于 Mirrored 镜像模式，无需额外 portproxy" "OK"
+            } elseif ($wslIps.Count -gt 0) {
+                $wslNatIp = $wslIps[0]
+                foreach ($p in $Ports) {
+                    netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=$p 2>$null | Out-Null
+                    netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=$p connectaddress=$wslNatIp connectport=$p | Out-Null
+                }
+                Write-Log "已将 0.0.0.0:($($Ports -join ',')) 转发至 WSL2 NAT ($wslNatIp)" "OK"
+            }
+        } catch {}
+    } else {
+        Write-Log "未检测到 WSL2 发行版（Docker Desktop 原生端口映射已就绪）" "INFO"
+    }
+
+    if ($primaryIP) {
+        Write-Host ""
+        Write-Log "局域网内其他设备请访问：" "STEP"
+        Write-Log "  智能问答台 (/chat) : http://${primaryIP}:8090/" "OK"
+        Write-Log "  管理控制台 (/admin): http://${primaryIP}:8088/admin" "OK"
+    }
+}
+
+function Invoke-Dispatch {
+    param([string]$Act)
+    try {
+        switch ($Act) {
+            "deploy"  { Invoke-EnvCheckAndDeploy }
+            "check"   { Invoke-EnvCheckAndDeploy -CheckOnlyMode }
+            "start"   { Invoke-StartServices }
+            "stop"    { Invoke-StopServices }
+            "restart" { Invoke-RestartServices }
+            "status"  { Invoke-ShowStatus }
+            "lan"     { Invoke-LanAccess }
+        }
+    } catch {
+        Write-Log "执行失败: $($_.Exception.Message)" "ERROR"
+    }
+}
+
+# ==============================================================================
+# 主入口：命令行直达 或 交互式导航菜单
+# ==============================================================================
+if ($Action -ne "menu") {
+    Invoke-Dispatch -Act $Action
+    exit 0
+}
+
+while ($true) {
+    Write-Host ""
+    Write-Host "============================================================" -ForegroundColor Cyan
+    Write-Host "  General-KB Windows 统一运维入口" -ForegroundColor Cyan
+    Write-Host "============================================================" -ForegroundColor Cyan
+    Write-Host "  [1] 首次一键部署（环境检查 / 配置引导 / 模型下载 / 启动）" -ForegroundColor White
+    Write-Host "  [2] 启动服务（自动适配 GPU / CPU 模式）" -ForegroundColor White
+    Write-Host "  [3] 停止服务（安全停止，保留全部数据）" -ForegroundColor White
+    Write-Host "  [4] 重启服务" -ForegroundColor White
+    Write-Host "  [5] 查看服务状态与访问地址" -ForegroundColor White
+    Write-Host "  [6] 仅环境预检（只读检查，不动配置与容器）" -ForegroundColor White
+    Write-Host "  [7] 开启局域网访问（自动提权放行 8088 / 8090 防火墙）" -ForegroundColor White
+    Write-Host "  [0] 退出" -ForegroundColor DarkGray
+    Write-Host "============================================================" -ForegroundColor Cyan
+
+    $sel = Read-Host "请选择操作 [0-7]"
+    Write-Host ""
+    switch ($sel.Trim()) {
+        "1" { Invoke-Dispatch -Act "deploy" }
+        "2" { Invoke-Dispatch -Act "start" }
+        "3" { Invoke-Dispatch -Act "stop" }
+        "4" { Invoke-Dispatch -Act "restart" }
+        "5" { Invoke-Dispatch -Act "status" }
+        "6" { Invoke-Dispatch -Act "check" }
+        "7" { Invoke-Dispatch -Act "lan" }
+        "0" { Write-Host "已退出 General-KB 运维工具。" -ForegroundColor DarkGray; exit 0 }
+        default { Write-Host "[WARN] 无效选项，请输入 0~7 之间的数字。" -ForegroundColor Yellow }
+    }
+    Write-Host ""
+    Read-Host "按回车键返回主菜单" | Out-Null
+}

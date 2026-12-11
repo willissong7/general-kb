@@ -1,4 +1,4 @@
-# 无 NVIDIA 独显环境专用覆盖配置（由 scripts/windows/deploy.ps1 与 start.bat 自动按需启用）
+# 无 NVIDIA 独显环境专用覆盖配置（由 scripts/windows/manage.bat 自动按需启用）
 # 手动使用方式：docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d
 services:
   infinity-models:
