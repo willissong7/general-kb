@@ -74,6 +74,7 @@ ingest_engine = IngestEngine(
     server_config=server_config,
 )
 task_manager = TaskManager()
+_active_upload_files: set[str] = set()
 telemetry_sampler = TelemetrySampler(max_points=30)
 mcp_server = create_mcp_server(
     retriever=retriever,
@@ -301,42 +302,74 @@ async def api_admin_upload(
     auto_ingest: bool = Form(default=True),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> TaskInfo:
-    """Save uploaded document to raw_docs and optionally trigger async ingestion."""
+    """Save uploaded document atomically to raw_docs and optionally trigger async ingestion."""
     filename = Path(file.filename or "uploaded_doc").name
     suffix = Path(filename).suffix.lower()
     if suffix not in SUPPORTED_EXTENSIONS:
         raise HTTPException(status_code=400, detail=f"不支持的文件格式: {suffix}")
 
+    if filename in _active_upload_files:
+        raise HTTPException(
+            status_code=409,
+            detail=f"文档「{filename}」正在解析入库中，请等待当前任务完成后再试",
+        )
+
     settings.raw_docs_dir.mkdir(parents=True, exist_ok=True)
     dest = settings.raw_docs_dir / filename
-    with dest.open("wb") as out:
-        shutil.copyfileobj(file.file, out)
+    existed_before = dest.exists()
+    tmp_dest = settings.raw_docs_dir / f".{filename}.{os.urandom(4).hex()}.uploading.tmp"
+
+    _active_upload_files.add(filename)
+    try:
+        with tmp_dest.open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+        os.replace(tmp_dest, dest)
+    except Exception:
+        tmp_dest.unlink(missing_ok=True)
+        _active_upload_files.discard(filename)
+        raise
 
     if not auto_ingest:
+        _active_upload_files.discard(filename)
+
         async def _noop(_tid: str) -> None:
             task_manager.update_task(_tid, message=f"已保存文件 {filename}（未触发入库）")
 
         return task_manager.submit("upload", None, _noop)
 
-    async def _run_ingest(task_id: str) -> None:
-        task_manager.update_task(task_id, progress=20, message=f"正在解析并向量化: {filename}")
-        res = await asyncio.to_thread(
-            ingest_engine.ingest_single_file,
-            dest,
-            None,
-            source_name,
-            False,
-        )
-        task_manager.update_task(
-            task_id,
-            processed_files=1,
-            total_files=1,
-            inserted_chunks=int(res["inserted"]),
-            skipped_chunks=int(res["skipped"]),
-            message=f"完成 {filename}: 新增 {res['inserted']} 条，跳过 {res['skipped']} 条",
-        )
+    target_col = alias_manager.get_active_collection() or settings.qdrant_initial_collection
 
-    return task_manager.submit("ingest", alias_manager.get_active_collection(), _run_ingest)
+    async def _run_ingest(task_id: str) -> None:
+        try:
+            mode_label = "同名覆盖重刷" if existed_before else "新增入库"
+            task_manager.update_task(
+                task_id,
+                progress=20,
+                message=f"正在解析并向量化 ({mode_label} -> {target_col}): {filename}",
+            )
+            res = await asyncio.to_thread(
+                ingest_engine.ingest_single_file,
+                dest,
+                target_col,
+                source_name,
+                existed_before,
+            )
+            if res.get("status") == "empty" or int(res.get("total", 0)) == 0:
+                raise RuntimeError(
+                    f"未从「{filename}」提取到有效文本（可能为纯图片扫描版 PDF 或空文件）"
+                )
+            task_manager.update_task(
+                task_id,
+                processed_files=1,
+                total_files=1,
+                inserted_chunks=int(res["inserted"]),
+                skipped_chunks=int(res["skipped"]),
+                message=f"完成 {filename} -> [{target_col}]: 新增 {res['inserted']} 条，跳过 {res['skipped']} 条",
+            )
+        finally:
+            _active_upload_files.discard(filename)
+
+    return task_manager.submit("ingest", target_col, _run_ingest)
 
 
 @app.post("/api/v1/admin/ingest", response_model=TaskInfo)
