@@ -192,9 +192,9 @@ function Invoke-DockerCommand {
             try {
                 Invoke-Expression $Command 2>&1 | ForEach-Object {
                     foreach ($subLine in ($_.ToString() -split "`r?`n")) {
-                        $clean = $subLine.TrimEnd("`r")
+                        $clean = ($subLine -replace "\x1b\[[0-9;]*[a-zA-Z]", "").TrimEnd("`r")
                         if ($clean.Trim().Length -gt 0) {
-                            Write-Host $clean
+                            [Console]::Write("`r$clean`r`n")
                             Add-Content -Path $LogFile -Value $clean -Encoding UTF8
                         }
                     }
@@ -211,9 +211,9 @@ function Invoke-DockerCommand {
             Write-Log "执行 WSL2 ($($Ctx.WslDistro)) 命令: $Command" "INFO"
             & wsl.exe -d $Ctx.WslDistro -u root -- bash -c $bashCmd 2>&1 | ForEach-Object {
                 foreach ($subLine in ($_.ToString() -split "`r?`n")) {
-                    $clean = $subLine.TrimEnd("`r")
+                    $clean = ($subLine -replace "\x1b\[[0-9;]*[a-zA-Z]", "").TrimEnd("`r")
                     if ($clean.Trim().Length -gt 0) {
-                        Write-Host $clean
+                        [Console]::Write("`r$clean`r`n")
                         Add-Content -Path $LogFile -Value $clean -Encoding UTF8
                     }
                 }
