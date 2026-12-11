@@ -395,6 +395,68 @@ function Wait-ServicesHealthy {
     return $false
 }
 
+function Invoke-ResumableDownload {
+    param(
+        [Parameter(Mandatory = $true)][string]$Url,
+        [Parameter(Mandatory = $true)][string]$DestPath,
+        [long]$MinBytes = 1048576,
+        [string]$Label = "安装包"
+    )
+    $parent = Split-Path -Parent $DestPath
+    if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+
+    if ((Test-Path $DestPath) -and ((Get-Item $DestPath).Length -ge $MinBytes)) {
+        $mb = [math]::Round((Get-Item $DestPath).Length / 1MB, 1)
+        Write-Log "检测到本地已缓存 ${Label} (${mb} MB): $DestPath，跳过下载" "OK"
+        return $true
+    }
+
+    $partPath = "$DestPath.part"
+    $hasCurl = [bool](Get-Command curl.exe -ErrorAction SilentlyContinue)
+    if (-not $hasCurl) {
+        Write-Log "未找到系统 curl.exe，回退使用 Invoke-WebRequest 下载 ${Label}..." "WARN"
+        try {
+            Invoke-WebRequest -Uri $Url -OutFile $partPath -UseBasicParsing
+            if ((Test-Path $partPath) -and ((Get-Item $partPath).Length -ge $MinBytes)) {
+                Move-Item -Path $partPath -Destination $DestPath -Force
+                return $true
+            }
+        } catch {
+            Write-Log "下载 ${Label} 失败: $($_.Exception.Message)" "ERROR"
+        }
+        return $false
+    }
+
+    if (Test-Path $partPath) {
+        $partMb = [math]::Round((Get-Item $partPath).Length / 1MB, 1)
+        Write-Log "检测到未完成缓存 (${partMb} MB)，将自动断点续传 ${Label}..." "INFO"
+    } else {
+        Write-Log "正在直连下载 ${Label}（支持断点续传与自动重试）..." "INFO"
+    }
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & curl.exe -fL -C - --retry 3 --retry-delay 3 --connect-timeout 20 --progress-bar -o $partPath $Url
+    $cExit = $LASTEXITCODE
+    if ($cExit -eq 33) {
+        Remove-Item -Path $partPath -Force -ErrorAction SilentlyContinue
+        & curl.exe -fL --retry 3 --retry-delay 3 --connect-timeout 20 --progress-bar -o $partPath $Url
+        $cExit = $LASTEXITCODE
+    }
+    $ErrorActionPreference = $prevEap
+
+    if ($cExit -eq 0 -and (Test-Path $partPath) -and ((Get-Item $partPath).Length -ge $MinBytes)) {
+        Move-Item -Path $partPath -Destination $DestPath -Force
+        $mb = [math]::Round((Get-Item $DestPath).Length / 1MB, 1)
+        Write-Log "${Label} 下载完成 (${mb} MB) -> $DestPath" "OK"
+        return $true
+    }
+
+    $curMb = if (Test-Path $partPath) { [math]::Round((Get-Item $partPath).Length / 1MB, 1) } else { 0 }
+    Write-Log "${Label} 下载中断 (curl ExitCode=$cExit，已保留 ${curMb} MB 断点缓存)。" "ERROR"
+    return $false
+}
+
 # ==============================================================================
 # 业务动作实现
 # ==============================================================================
@@ -449,25 +511,49 @@ function Invoke-EnvCheckAndDeploy {
             if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "1" }
             $choice = "$choice".Trim()
             $skipDesktopConfirm = $false
+            $useWingetForDocker = $false
 
             while ($true) {
                 if ($choice -eq "1") {
-                    if (-not $HasWinget) {
-                        Write-Log "无 winget，请手动下载 https://www.docker.com/products/docker-desktop/ 安装，或改选 [2] WSL2。" "ERROR"
-                        return
-                    }
-                    if (-not $skipDesktopConfirm) {
-                        if (-not (Confirm-Action "确认通过 winget 安装 Docker Desktop (Docker.DockerDesktop)？")) { return }
-                    }
-                    Write-Log "正在通过 winget 下载并安装 Docker Desktop（约 550 MB，请留意 UAC 弹窗）..." "INFO"
-                    $prevEap = $ErrorActionPreference
-                    $ErrorActionPreference = "Continue"
-                    & winget.exe install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
-                    $wExit = $LASTEXITCODE
-                    $ErrorActionPreference = $prevEap
-
                     $ddExe = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
-                    if ($wExit -eq 0 -and ((Test-Path $ddExe) -or (Get-Command docker.exe -ErrorAction SilentlyContinue))) {
+                    $ddInstaller = Join-Path $RepoRoot "data\cache\DockerDesktopInstaller.exe"
+                    $ddUrl = "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe"
+
+                    if (-not $skipDesktopConfirm) {
+                        if (-not (Confirm-Action "确认下载并安装 Docker Desktop（约 550 MB，支持断点续传；也可提前将安装包放入 data\cache\DockerDesktopInstaller.exe）？")) { return }
+                    }
+
+                    $installOk = $false
+                    if ($useWingetForDocker -and $HasWinget) {
+                        Write-Log "正在通过 winget 安装 Docker Desktop (Docker.DockerDesktop)..." "INFO"
+                        $prevEap = $ErrorActionPreference
+                        $ErrorActionPreference = "Continue"
+                        & winget.exe install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+                        $wExit = $LASTEXITCODE
+                        $ErrorActionPreference = $prevEap
+                        $installOk = ($wExit -eq 0 -and ((Test-Path $ddExe) -or (Get-Command docker.exe -ErrorAction SilentlyContinue)))
+                        if (-not $installOk) {
+                            Write-Log "winget 安装 Docker Desktop 未成功 (ExitCode=$wExit)。" "ERROR"
+                        }
+                    } else {
+                        $dlOk = Invoke-ResumableDownload -Url $ddUrl -DestPath $ddInstaller -MinBytes (100MB) -Label "Docker Desktop 安装包"
+                        if ($dlOk) {
+                            Write-Log "正在启动 Docker Desktop 安装程序（请留意 UAC 提权弹窗，安装约需 1~3 分钟）..." "INFO"
+                            try {
+                                $proc = Start-Process -FilePath $ddInstaller -ArgumentList "install", "--accept-license" -Wait -PassThru
+                                $iExit = $proc.ExitCode
+                            } catch {
+                                Write-Log "启动 Docker Desktop 安装程序失败: $($_.Exception.Message)" "ERROR"
+                                $iExit = 1
+                            }
+                            $installOk = ($iExit -eq 0 -and ((Test-Path $ddExe) -or (Get-Command docker.exe -ErrorAction SilentlyContinue)))
+                            if (-not $installOk) {
+                                Write-Log "Docker Desktop 安装程序未成功完成 (ExitCode=$iExit)。" "ERROR"
+                            }
+                        }
+                    }
+
+                    if ($installOk) {
                         Write-Log "Docker Desktop 已成功安装至: $ddExe" "OK"
                         if (Test-Path $ddExe) {
                             Write-Log "正在尝试自动启动 Docker Desktop，请等待托盘图标显示就绪后再重新运行 start.bat。" "INFO"
@@ -476,17 +562,22 @@ function Invoke-EnvCheckAndDeploy {
                         return
                     }
 
-                    Write-Log "Docker Desktop 安装未成功 (winget ExitCode=$wExit，且未检测到 $ddExe)。" "ERROR"
-                    Write-Log "常见原因：国内网络访问 winget/Docker 源超时，或取消了 UAC 提权弹窗。" "WARN"
                     if ($AutoApprove) { return }
-
-                    Write-Host "  [R] 重试 winget 安装 Docker Desktop" -ForegroundColor Cyan
-                    Write-Host "  [2] 改用 WSL2 (Ubuntu) + Linux Docker Engine" -ForegroundColor Yellow
-                    Write-Host "  [Q] 退出并返回主菜单（也可手动下载 https://www.docker.com/products/docker-desktop/）" -ForegroundColor DarkGray
-                    $retryChoice = Read-Host "请选择 [R/2/Q]（默认 R）"
+                    Write-Host "  [R] 断点续传继续下载 / 重试安装（保留已下载进度，推荐）" -ForegroundColor Cyan
+                    if ($HasWinget) {
+                        Write-Host "  [W] 改用 winget 安装 Docker Desktop" -ForegroundColor DarkCyan
+                    }
+                    Write-Host "  [2] 改用 WSL2 (Ubuntu) + 阿里云国内源 Linux Docker Engine（国内最稳）" -ForegroundColor Yellow
+                    Write-Host "  [Q] 退出并返回主菜单" -ForegroundColor DarkGray
+                    $retryChoice = Read-Host "请选择 [R/W/2/Q]（默认 R）"
                     $retryKey = "$retryChoice".Trim().ToUpper()
                     if ([string]::IsNullOrWhiteSpace($retryKey) -or $retryKey -eq "R") {
                         $skipDesktopConfirm = $true
+                        $useWingetForDocker = $false
+                        continue
+                    } elseif ($retryKey -eq "W" -and $HasWinget) {
+                        $skipDesktopConfirm = $true
+                        $useWingetForDocker = $true
                         continue
                     } elseif ($retryKey -eq "2") {
                         $choice = "2"
@@ -541,10 +632,12 @@ function Invoke-EnvCheckAndDeploy {
                         }
                         if ($choice -eq "1") { continue }
                     }
-                    if (-not (Confirm-Action "确认在 WSL2 ($targetDistro) 内安装 Linux Docker Engine？")) { return }
+                    if (-not (Confirm-Action "确认在 WSL2 ($targetDistro) 内通过阿里云国内源安装 Linux Docker Engine？")) { return }
+                    Write-Log "正在 WSL2 ($targetDistro) 内通过阿里云镜像安装 Docker CE + Compose v2..." "INFO"
+                    $wslDockerScript = 'set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update -y && apt-get install -y ca-certificates curl gnupg; install -m 0755 -d /etc/apt/keyrings; curl -fsSL https://mirrors.aliyun.com/docker-ce/linux/ubuntu/gpg | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg; chmod a+r /etc/apt/keyrings/docker.gpg; echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://mirrors.aliyun.com/docker-ce/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list; apt-get update -y && apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin; service docker start'
                     $prevEap = $ErrorActionPreference
                     $ErrorActionPreference = "Continue"
-                    & wsl.exe -d $targetDistro -u root -- bash -c "curl -fsSL https://get.docker.com | sh && service docker start"
+                    & wsl.exe -d $targetDistro -u root -- bash -c $wslDockerScript
                     $dkExit = $LASTEXITCODE
                     $ErrorActionPreference = $prevEap
                     if ($dkExit -ne 0) {
@@ -614,34 +707,37 @@ function Invoke-EnvCheckAndDeploy {
         } elseif ($effectiveSkipModels) {
             Write-Log "未检测到 Python，已指定 -SkipModels，跳过安装。" "INFO"
         } else {
-            if ($HasWinget -and (Confirm-Action "未检测到 Python 3.10+，确认通过 winget 安装 Python 3.11？（选 N 将跳过离线下载改用在线拉取）")) {
+            if (Confirm-Action "未检测到 Python 3.10+，确认从华为云国内镜像下载并静默安装 Python 3.11.9（约 25 MB）？（选 N 将跳过离线下载改用在线拉取）") {
+                $pyInstaller = Join-Path $RepoRoot "data\cache\python-3.11.9-amd64.exe"
+                $pyUrl = "https://mirrors.huaweicloud.com/python/3.11.9/python-3.11.9-amd64.exe"
                 while ($true) {
-                    Write-Log "正在通过 winget 安装 Python 3.11..." "INFO"
-                    $prevEap = $ErrorActionPreference
-                    $ErrorActionPreference = "Continue"
-                    & winget.exe install -e --id Python.Python.3.11 --accept-package-agreements --accept-source-agreements
-                    $pyExit = $LASTEXITCODE
-                    $ErrorActionPreference = $prevEap
+                    $pyExit = 1
+                    if (Invoke-ResumableDownload -Url $pyUrl -DestPath $pyInstaller -MinBytes (20MB) -Label "Python 3.11.9 安装包") {
+                        Write-Log "正在静默安装 Python 3.11.9（约需 20~40 秒）..." "INFO"
+                        try {
+                            $pyProc = Start-Process -FilePath $pyInstaller -ArgumentList "/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_test=0" -Wait -PassThru
+                            $pyExit = $pyProc.ExitCode
+                        } catch {
+                            Write-Log "启动 Python 安装程序失败: $($_.Exception.Message)" "ERROR"
+                            $pyExit = 1
+                        }
+                    }
 
-                    $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+                    $userPyDir = Join-Path $env:LOCALAPPDATA "Programs\Python\Python311"
+                    $env:Path = "$userPyDir;$userPyDir\Scripts;" + [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
                     $PyInfo = Find-WorkingPython
                     if ($pyExit -eq 0 -and $PyInfo) {
-                        Write-Log "Python 3.11 安装成功: $($PyInfo.Version) ($($PyInfo.Exe))" "OK"
+                        Write-Log "Python 3.11.9 安装成功: $($PyInfo.Version) ($($PyInfo.Exe))" "OK"
                         break
                     }
 
-                    if ($pyExit -eq 0 -and (-not $PyInfo)) {
-                        Write-Log "winget 返回成功但当前会话 PATH 尚未检测到 Python（重启终端后生效）。" "WARN"
-                    } else {
-                        Write-Log "Python 3.11 安装未成功 (winget ExitCode=$pyExit)。" "ERROR"
-                    }
-
+                    Write-Log "Python 3.11.9 安装未成功 (ExitCode=$pyExit)。" "ERROR"
                     if ($AutoApprove) {
                         Write-Log "AutoApprove 模式跳过 Python 安装，将由容器启动时在线拉取模型。" "WARN"
                         $effectiveSkipModels = $true
                         break
                     }
-                    Write-Host "  [R] 重试 winget 安装 Python 3.11" -ForegroundColor Cyan
+                    Write-Host "  [R] 重试从华为云镜像下载并安装 Python 3.11.9" -ForegroundColor Cyan
                     Write-Host "  [S] 跳过 Python 安装（改由容器启动时在线拉取模型）" -ForegroundColor Yellow
                     Write-Host "  [Q] 中止部署并返回主菜单" -ForegroundColor DarkGray
                     $pyChoice = Read-Host "请选择 [R/S/Q]（默认 R）"
