@@ -332,10 +332,20 @@ function Wait-ServicesHealthy {
     param([int]$MaxWaitSec = 180)
     Write-Log "等待服务健康检查就绪（首次加载模型约需 30~90 秒）..." "STEP"
     $elapsed = 0
+    $infReady = $false
     $kbReady = $false
     $agentReady = $false
 
     while ($elapsed -lt $MaxWaitSec) {
+        if (-not $infReady) {
+            try {
+                $r0 = Invoke-WebRequest -Uri "http://127.0.0.1:7997/health" -TimeoutSec 3 -UseBasicParsing
+                if ($r0.StatusCode -eq 200) {
+                    $infReady = $true
+                    Write-Log "Infinity 模型服务 (:7997) 健康检查通过" "OK"
+                }
+            } catch {}
+        }
         if (-not $kbReady) {
             try {
                 $r1 = Invoke-RestMethod -Uri "http://127.0.0.1:8088/health" -TimeoutSec 3
@@ -354,11 +364,11 @@ function Wait-ServicesHealthy {
                 }
             } catch {}
         }
-        if ($kbReady -and $agentReady) { return $true }
+        if ($infReady -and $kbReady -and $agentReady) { return $true }
         Start-Sleep -Seconds 5
         $elapsed += 5
         if (($elapsed % 15) -eq 0) {
-            Write-Log "已等待 ${elapsed}s / ${MaxWaitSec}s（kb-server=$kbReady, kb-agent=$agentReady）..." "INFO"
+            Write-Log "已等待 ${elapsed}s / ${MaxWaitSec}s（infinity=$infReady, kb-server=$kbReady, kb-agent=$agentReady）..." "INFO"
         }
     }
     return $false
@@ -616,7 +626,7 @@ function Invoke-EnvCheckAndDeploy {
         }
     }
 
-    # [7/9] Embedding + Reranker 模型下载（零依赖直连阿里魔搭，无需安装 modelscope 包）
+    # [7/9] Embedding + Reranker 模型下载（零依赖直连阿里魔搭，失败提供重试/中止门禁）
     Write-Log "[7/9] 检查 Embedding & Reranker 本地模型权重..." "STEP"
     $EmbDir = Join-Path $RepoRoot "data\models\embedding\Qwen\Qwen3-Embedding-0.6B"
     $RerankDir = Join-Path $RepoRoot "data\models\reranking\BAAI\bge-reranker-v2-m3"
@@ -624,23 +634,53 @@ function Invoke-EnvCheckAndDeploy {
     $RerankFile = Join-Path $RerankDir "model.safetensors"
     if ((Test-Path $EmbFile) -and (Test-Path $RerankFile)) {
         Write-Log "本地 Embedding 与 Reranker 模型权重均已就绪，跳过下载" "OK"
-    } elseif ($effectiveSkipModels -or (-not $PyInfo)) {
-        Write-Log "跳过本地离线下载（将由 infinity-models 启动时自动在线拉取）" "INFO"
+    } elseif ($effectiveSkipModels) {
+        Write-Log "已显式指定 -SkipModels，跳过本地下载（将由 infinity-models 启动时在线拉取）" "WARN"
+    } elseif (-not $PyInfo) {
+        Write-Log "未检测到 Python 3.10+，无法执行本地 ModelScope 模型下载！" "ERROR"
+        if (-not (Confirm-Action "没有本地模型时容器在线拉取 HuggingFace 在国内大概率失败，仍要强制继续启动容器吗？" -DefaultYes $false)) {
+            Write-Log "已中止部署。请安装 Python 3.10+ 后重试，或将模型放入 data\models\ 目录。" "WARN"
+            return
+        }
     } else {
-        Write-Log "开始从阿里魔搭 (ModelScope) 直连下载 Embedding + Reranker 权重（零额外依赖，约 3.3 GB）..." "INFO"
-        $prevEap = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        try {
-            & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm 2>&1 | ForEach-Object {
-                $t = $_.ToString()
-                Write-Host $t
-                Add-Content -Path $LogFile -Value $t -Encoding UTF8
+        while (-not ((Test-Path $EmbFile) -and (Test-Path $RerankFile))) {
+            Write-Log "开始从阿里魔搭 (ModelScope) 直连下载 Embedding + Reranker 权重（零额外依赖，约 3.3 GB）..." "INFO"
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $dlExit = 1
+            try {
+                & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm 2>&1 | ForEach-Object {
+                    $t = $_.ToString()
+                    Write-Host $t
+                    Add-Content -Path $LogFile -Value $t -Encoding UTF8
+                }
+                $dlExit = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $prevEap
             }
-            if ($LASTEXITCODE -ne 0) {
-                Write-Log "ModelScope 下载未完全成功，容器启动时将尝试在线拉取（可稍后重试）" "WARN"
+
+            if ($dlExit -eq 0 -and (Test-Path $EmbFile) -and (Test-Path $RerankFile)) {
+                Write-Log "Embedding 与 Reranker 模型权重全部下载并校验通过！" "OK"
+                break
             }
-        } finally {
-            $ErrorActionPreference = $prevEap
+
+            Write-Log "模型下载未完成（ExitCode=$dlExit，Embedding=$(Test-Path $EmbFile), Reranker=$(Test-Path $RerankFile)）。缺少本地权重将导致 infinity-models 启动失败！" "ERROR"
+            if ($AutoApprove) {
+                Write-Log "AutoApprove 模式下中止部署，避免启动缺少模型的容器。" "ERROR"
+                return
+            }
+            Write-Host "  [R] 重新下载（自动跳过已下完文件，推荐）" -ForegroundColor Cyan
+            Write-Host "  [Q] 中止部署并返回主菜单（推荐先排查网络）" -ForegroundColor Yellow
+            Write-Host "  [C] 忽略缺失，强制继续启动容器（由容器尝试在线拉取）" -ForegroundColor DarkGray
+            $dlChoice = Read-Host "请选择 [R/Q/C]（默认 R）"
+            $dlKey = "$dlChoice".Trim().ToUpper()
+            if ($dlKey -eq "Q") {
+                Write-Log "用户中止部署（未启动容器）。" "WARN"
+                return
+            } elseif ($dlKey -eq "C") {
+                Write-Log "用户选择忽略本地模型缺失，继续启动容器..." "WARN"
+                break
+            }
         }
     }
     if ((Test-Path $EmbFile) -and (Test-Path $RerankFile)) {
@@ -775,14 +815,20 @@ function Invoke-ShowStatus {
         Write-Log "未检测到运行中的 Docker 环境。" "WARN"
     }
     foreach ($ep in @(
-        @{ Name = "KB-Server (:8088)"; Url = "http://127.0.0.1:8088/health" },
-        @{ Name = "KB-Agent  (:8090)"; Url = "http://127.0.0.1:8090/health" }
+        @{ Name = "Infinity  (:7997)"; Url = "http://127.0.0.1:7997/health"; Raw = $true },
+        @{ Name = "KB-Server (:8088)"; Url = "http://127.0.0.1:8088/health"; Raw = $false },
+        @{ Name = "KB-Agent  (:8090)"; Url = "http://127.0.0.1:8090/health"; Raw = $false }
     )) {
         try {
-            $res = Invoke-RestMethod -Uri $ep.Url -TimeoutSec 3
-            Write-Log "$($ep.Name) -> status=$($res.status)" "OK"
+            if ($ep.Raw) {
+                $r = Invoke-WebRequest -Uri $ep.Url -TimeoutSec 3 -UseBasicParsing
+                Write-Log "$($ep.Name) -> HTTP $($r.StatusCode)" "OK"
+            } else {
+                $res = Invoke-RestMethod -Uri $ep.Url -TimeoutSec 3
+                Write-Log "$($ep.Name) -> status=$($res.status)" "OK"
+            }
         } catch {
-            Write-Log "$($ep.Name) -> 未就绪或未启动" "WARN"
+            Write-Log "$($ep.Name) -> 未就绪或启动失败（请查看 docker compose logs）" "WARN"
         }
     }
     Test-ExternalLlm
