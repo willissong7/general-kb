@@ -20,7 +20,6 @@ from kb_common.app_config import (
     is_masked_secret,
 )
 from kb_common.config import Settings
-from kb_server.config_presets import build_preset_config, list_presets
 from kb_server.config_store import ConfigStateSnapshot, ConfigStore
 from kb_common.sparse import reload_jieba_dict_from_text
 from kb_common.web_search import search_web_sources
@@ -267,7 +266,8 @@ def create_config_router(runtime: ServerConfigRuntime) -> APIRouter:
     async def api_admin_list_presets(
         _admin: dict[str, Any] = Depends(require_admin),
     ) -> list[dict[str, str]]:
-        return list_presets()
+        store = _require_store()
+        return await store.list_presets()
 
     @router.post("/api/admin/config/apply-preset")
     async def api_admin_apply_preset(
@@ -276,7 +276,7 @@ def create_config_router(runtime: ServerConfigRuntime) -> APIRouter:
     ) -> dict[str, Any]:
         store = _require_store()
         try:
-            preset_cfg, preset_jieba = build_preset_config(req.preset_id)
+            preset_cfg, preset_jieba = await store.get_preset(req.preset_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 

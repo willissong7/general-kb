@@ -5,12 +5,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-_PRESET_SEED_MAP = {
-    "general": "dml/02_app_config_seed.sql",
-    "parenting": "dml/02_app_config_seed_parenting.sql",
-    "tech_docs": "dml/02_app_config_seed_tech_docs.sql",
-}
-
 
 def resolve_sql_dir() -> Path:
     """Locate the standalone sql/ directory (env -> /app/sql -> repo root sql/)."""
@@ -39,9 +33,3 @@ def load_sql(relative_path: str) -> str:
     if not sql_path.is_file():
         raise FileNotFoundError(f"SQL script not found: {sql_path}")
     return sql_path.read_text(encoding="utf-8")
-
-
-def config_seed_sql_path(preset_id: str | None) -> str:
-    """Map preset_id to its corresponding standalone DML seed file."""
-    key = (preset_id or os.getenv("INIT_PRESET", "general")).strip().lower()
-    return _PRESET_SEED_MAP.get(key, _PRESET_SEED_MAP["general"])

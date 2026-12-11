@@ -3,6 +3,16 @@
 -- =============================================================================
 PRAGMA journal_mode = WAL;
 
+-- 内置场景预设模板表（只读种子库：首次初始化或后台切换预设时从此表复制一份到 app_config_state）
+CREATE TABLE IF NOT EXISTS app_config_presets (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    description     TEXT NOT NULL DEFAULT '',
+    config_json     TEXT NOT NULL,
+    jieba_dict_text TEXT NOT NULL DEFAULT ''
+);
+
+-- 当前系统正式生效配置（id 固定为 1；所有运行期修改仅更新此表，不改动预设模板表）
 CREATE TABLE IF NOT EXISTS app_config_state (
     id              INTEGER PRIMARY KEY CHECK (id = 1),
     version         INTEGER NOT NULL DEFAULT 1,
@@ -12,6 +22,7 @@ CREATE TABLE IF NOT EXISTS app_config_state (
     updated_at      TEXT    NOT NULL
 );
 
+-- 历史版本快照表（支持最近 20 版一键回滚）
 CREATE TABLE IF NOT EXISTS app_config_history (
     version         INTEGER PRIMARY KEY,
     config_json     TEXT    NOT NULL,

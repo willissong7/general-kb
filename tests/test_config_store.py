@@ -7,7 +7,6 @@ import pytest
 from pydantic import ValidationError
 
 from kb_common.app_config import UnifiedDynamicConfig, mask_secret
-from kb_server.config_presets import build_preset_config, list_presets
 from kb_server.config_store import ConfigStore
 
 
@@ -66,7 +65,8 @@ async def test_save_preserves_masked_secret_and_supports_rollback(tmp_path: Path
         await store.close()
 
 
-def test_invalid_regex_rejected_and_presets_valid():
+@pytest.mark.asyncio
+async def test_invalid_regex_rejected_and_presets_valid(tmp_path: Path):
     with pytest.raises(ValidationError):
         UnifiedDynamicConfig.model_validate(
             {
@@ -78,8 +78,13 @@ def test_invalid_regex_rejected_and_presets_valid():
             }
         )
 
-    presets = list_presets()
-    assert {p["id"] for p in presets} == {"general", "parenting", "tech_docs"}
-    for p in presets:
-        cfg, _ = build_preset_config(p["id"])
-        assert cfg.system.name
+    store = ConfigStore(tmp_path / "presets.db")
+    await store.initialize(preset_id="general")
+    try:
+        presets = await store.list_presets()
+        assert {p["id"] for p in presets} == {"general", "parenting", "tech_docs"}
+        for p in presets:
+            cfg, _ = await store.get_preset(p["id"])
+            assert cfg.system.name
+    finally:
+        await store.close()

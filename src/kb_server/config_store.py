@@ -17,7 +17,7 @@ from kb_common.app_config import (
     is_masked_secret,
 )
 from kb_common.config import Settings
-from kb_common.sql_loader import config_seed_sql_path, load_sql
+from kb_common.sql_loader import load_sql
 
 MAX_HISTORY_VERSIONS = 20
 
@@ -78,38 +78,35 @@ class ConfigStore:
         llm_base_url: Optional[str] = None,
         llm_model_name: Optional[str] = None,
     ) -> ConfigStateSnapshot:
-        """Execute DDL (sql/ddl/02_app_config.sql) and seed DML if empty."""
+        """Execute DDL + DML preset seeds; copy chosen preset into app_config_state if empty."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = await aiosqlite.connect(str(self.db_path))
         self._conn.row_factory = aiosqlite.Row
         await self._conn.executescript(load_sql("ddl/02_app_config.sql"))
+        await self._conn.executescript(load_sql("dml/02_app_config_seed.sql"))
         await self._conn.commit()
 
         existing = await self.get_state()
         if existing is not None:
             return existing
 
-        # Execute standalone DML seed SQL for the selected preset
-        seed_sql_rel = config_seed_sql_path(preset_id)
-        await self._conn.executescript(load_sql(seed_sql_rel))
-        await self._conn.commit()
-
-        seeded = await self.get_state()
-        assert seeded is not None
+        # Copy chosen built-in preset verbatim from app_config_presets -> app_config_state
+        chosen = (preset_id or os.getenv("INIT_PRESET", "general")).strip().lower() or "general"
+        try:
+            preset_cfg, preset_jieba = await self.get_preset(chosen)
+        except KeyError:
+            chosen = "general"
+            preset_cfg, preset_jieba = await self.get_preset(chosen)
 
         # Apply explicit runtime env overrides (LLM_BASE_URL / LLM_MODEL_NAME / settings.retrieval) on fresh init
         effective_url = (llm_base_url or os.getenv("LLM_BASE_URL", "")).strip()
         effective_model = (llm_model_name or os.getenv("LLM_MODEL_NAME", "")).strip()
-        need_patch = False
-        cfg = seeded.config
-        if effective_url and cfg.llm.base_url != effective_url:
-            cfg.llm.base_url = effective_url
-            need_patch = True
-        if effective_model and cfg.llm.model_name != effective_model:
-            cfg.llm.model_name = effective_model
-            need_patch = True
+        if effective_url:
+            preset_cfg.llm.base_url = effective_url
+        if effective_model:
+            preset_cfg.llm.model_name = effective_model
         if settings is not None:
-            new_ret = RetrievalParamsConfig(
+            preset_cfg.retrieval = RetrievalParamsConfig(
                 default_top_k=settings.default_top_k,
                 low_confidence_threshold=settings.low_confidence_threshold,
                 prefetch_limit=settings.prefetch_limit,
@@ -117,25 +114,52 @@ class ConfigStore:
                 child_chunk_size=settings.child_chunk_size,
                 child_chunk_overlap=settings.child_chunk_overlap,
             )
-            if new_ret != cfg.retrieval:
-                cfg.retrieval = new_ret
-                need_patch = True
 
-        if need_patch:
-            payload = cfg.model_dump_json()
-            await self._conn.execute(
-                "UPDATE app_config_state SET config_json = ? WHERE id = 1",
-                (payload,),
-            )
-            await self._conn.execute(
-                "UPDATE app_config_history SET config_json = ? WHERE version = 1",
-                (payload,),
-            )
-            await self._conn.commit()
-            seeded = await self.get_state()
-            assert seeded is not None
-
+        now = _utc_now_iso()
+        payload = preset_cfg.model_dump_json()
+        await self._conn.execute(
+            """
+            INSERT INTO app_config_state (id, version, config_json, jieba_dict_text, updated_by, updated_at)
+            VALUES (1, 1, ?, ?, ?, ?)
+            """,
+            (payload, preset_jieba, f"preset_{chosen}", now),
+        )
+        await self._conn.execute(
+            """
+            INSERT INTO app_config_history (version, config_json, jieba_dict_text, change_summary, updated_by, created_at)
+            VALUES (1, ?, ?, ?, ?, ?)
+            """,
+            (payload, preset_jieba, f"首次安装从内置预设 ({chosen}) 复制初始化配置", f"preset_{chosen}", now),
+        )
+        await self._conn.commit()
+        seeded = await self.get_state()
+        assert seeded is not None
         return seeded
+
+    async def list_presets(self) -> list[dict[str, str]]:
+        """List all read-only preset templates stored in app_config_presets."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT id, name, description FROM app_config_presets ORDER BY rowid"
+        ) as cur:
+            rows = await cur.fetchall()
+        return [
+            {"id": str(r["id"]), "name": str(r["name"]), "description": str(r["description"])}
+            for r in rows
+        ]
+
+    async def get_preset(self, preset_id: str) -> tuple[UnifiedDynamicConfig, str]:
+        """Load a read-only preset template from app_config_presets without mutating it."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT config_json, jieba_dict_text FROM app_config_presets WHERE id = ?",
+            (preset_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            raise KeyError(f"未知场景预设: {preset_id}")
+        cfg = UnifiedDynamicConfig.model_validate_json(row["config_json"])
+        return cfg, str(row["jieba_dict_text"] or "")
 
     async def close(self) -> None:
         if self._conn is not None:
