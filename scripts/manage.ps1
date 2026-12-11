@@ -17,7 +17,7 @@
     非交互模式：自动确认依赖安装提示。
 #>
 param(
-    [ValidateSet("menu", "deploy", "start", "stop", "restart", "status", "check", "lan")]
+    [ValidateSet("menu", "deploy", "start", "stop", "restart", "rebuild", "status", "check", "auth-mode", "lan")]
     [string]$Action = "menu",
     [switch]$SkipModels,
     [switch]$CpuOnly,
@@ -251,6 +251,43 @@ function Set-EnvValue {
     }
     if (-not $replaced) { $newLines += "$Key=$Value" }
     [System.IO.File]::WriteAllLines($EnvPath, $newLines, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Get-EnvValue {
+    param(
+        [string]$EnvPath,
+        [string]$Key,
+        [string]$Default = ""
+    )
+    if (-not (Test-Path $EnvPath)) { return $Default }
+    $line = Get-Content -Path $EnvPath -Encoding UTF8 |
+        Where-Object { $_ -match "^\s*$([regex]::Escape($Key))\s*=" } |
+        Select-Object -First 1
+    if ($line -and $line -match "=\s*(.*)$") {
+        $val = ($Matches[1] -replace "\s+#.*$", "").Trim()
+        if ($val) { return $val }
+    }
+    return $Default
+}
+
+function New-RandomSecret {
+    $bytes = New-Object byte[] 24
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    return ([System.BitConverter]::ToString($bytes) -replace "-", "").ToLower()
+}
+
+function Test-ExternalLlm {
+    $envPath = Join-Path $RepoRoot ".env"
+    $llmBase = Get-EnvValue -EnvPath $envPath -Key "LLM_BASE_URL" -Default "http://host.docker.internal:8081/v1"
+    $probeBase = ($llmBase -replace "host\.docker\.internal", "127.0.0.1").TrimEnd("/")
+    try {
+        $null = Invoke-WebRequest -Uri "$probeBase/models" -TimeoutSec 3 -UseBasicParsing
+        Write-Log "外部 LLM 接口连通正常: $llmBase" "OK"
+    } catch {
+        Write-Log "外部 LLM 接口暂未连通 ($llmBase)：如使用本地 LLM 请先启动服务，或在 /admin -> 模型与推理配置 中切换云端 API" "WARN"
+    }
 }
 
 function Test-PortInUse {
@@ -487,24 +524,44 @@ function Invoke-EnvCheckAndDeploy {
         return
     }
 
-    # [6/9] .env 配置（Local 模式 + 外部 LLM 引导）
-    Write-Log "[6/9] 检查并生成 .env 配置文件（Local 模式）..." "STEP"
+    # [6/9] .env 配置（认证模式 + 场景预设 + 外部 LLM 引导）
+    Write-Log "[6/9] 检查并生成 .env 配置文件..." "STEP"
     $EnvFile = Join-Path $RepoRoot ".env"
     $EnvExample = Join-Path $RepoRoot ".env.example"
     if (Test-Path $EnvFile) {
-        Write-Log "已存在 .env 文件，保持现有配置不变" "OK"
+        $curAuth = Get-EnvValue -EnvPath $EnvFile -Key "AUTH_MODE" -Default "local"
+        Write-Log "已存在 .env 文件（当前 AUTH_MODE=$curAuth），保持现有配置不变（如需切换认证模式请在主菜单选 [8]）" "OK"
     } else {
         Copy-Item -Path $EnvExample -Destination $EnvFile -Force
-        Set-EnvValue -EnvPath $EnvFile -Key "AUTH_MODE" -Value "local"
 
         if ($AutoApprove) {
+            $authMode = "local"
             $presetVal = "general"
             $llmUrl = "http://host.docker.internal:8081/v1"
             $llmModel = "Qwen3-8B-Q4_K_M"
-            Write-Log "AutoApprove 已开启，使用默认配置（general / $llmUrl / $llmModel）" "INFO"
+            Write-Log "AutoApprove 已开启，使用默认配置（local / general / $llmUrl / $llmModel）" "INFO"
         } else {
             Write-Host ""
-            Write-Log "开始交互式配置（直接回车采用默认值，后续均可在 /admin 管理后台随时修改）：" "INFO"
+            Write-Log "开始交互式配置（直接回车采用默认值，后续均可在 /admin 管理后台或主菜单 [8] 随时修改）：" "INFO"
+
+            Write-Host "  认证模式: [1] local 独立登录（默认，直接浏览器访问）  [2] gateway 外部网关统一认证（Forward-Auth）" -ForegroundColor Cyan
+            $authChoice = Read-Host "  请选择认证模式 [1/2]（默认 1）"
+            $authMode = if ("$authChoice".Trim() -eq "2") { "gateway" } else { "local" }
+
+            if ($authMode -eq "gateway") {
+                $gwSecret = Read-Host "  请输入 GATEWAY_TRUST_SECRET 防伪共享密钥（直接回车将自动生成 48 位安全随机密钥）"
+                if ([string]::IsNullOrWhiteSpace($gwSecret)) {
+                    $gwSecret = New-RandomSecret
+                    Write-Log "已自动生成 GATEWAY_TRUST_SECRET（请同步配置到外部网关）: $gwSecret" "OK"
+                }
+                Set-EnvValue -EnvPath $EnvFile -Key "GATEWAY_TRUST_SECRET" -Value "$gwSecret".Trim()
+
+                $proxyIps = Read-Host "  请输入受信任网关 IP（TRUSTED_PROXY_IPS，多个用逗号分隔，直接回车不限制）"
+                if (-not [string]::IsNullOrWhiteSpace($proxyIps)) {
+                    Set-EnvValue -EnvPath $EnvFile -Key "TRUSTED_PROXY_IPS" -Value "$proxyIps".Trim()
+                }
+            }
+
             Write-Host "  可选业务预设: [1] general (通用知识库，默认)  [2] parenting (科学育儿)  [3] tech_docs (技术文档)" -ForegroundColor Cyan
             $presetChoice = Read-Host "  请选择初始知识库预设 [1/2/3]（默认 1）"
             $presetVal = switch ("$presetChoice".Trim()) { "2" { "parenting" } "3" { "tech_docs" } default { "general" } }
@@ -515,11 +572,12 @@ function Invoke-EnvCheckAndDeploy {
             $llmModel = Read-Host "  请输入 LLM 模型名称（默认 Qwen3-8B-Q4_K_M）"
             if ([string]::IsNullOrWhiteSpace($llmModel)) { $llmModel = "Qwen3-8B-Q4_K_M" }
         }
+        Set-EnvValue -EnvPath $EnvFile -Key "AUTH_MODE" -Value $authMode
         Set-EnvValue -EnvPath $EnvFile -Key "INIT_PRESET" -Value $presetVal
         Set-EnvValue -EnvPath $EnvFile -Key "LLM_BASE_URL" -Value "$llmUrl".Trim()
         Set-EnvValue -EnvPath $EnvFile -Key "LLM_MODEL_NAME" -Value "$llmModel".Trim()
 
-        Write-Log "已生成 .env（AUTH_MODE=local, INIT_PRESET=$presetVal, LLM_BASE_URL=$llmUrl, LLM_MODEL_NAME=$llmModel）" "OK"
+        Write-Log "已生成 .env（AUTH_MODE=$authMode, INIT_PRESET=$presetVal, LLM_BASE_URL=$llmUrl, LLM_MODEL_NAME=$llmModel）" "OK"
     }
 
     foreach ($sub in @("data\qdrant", "data\models", "data\server", "data\agent", "data\raw_docs")) {
@@ -586,15 +644,21 @@ function Invoke-EnvCheckAndDeploy {
     Write-Log "[8/9] 构建并启动 4 核心服务容器..." "STEP"
     $prefix = Get-ComposePrefix -Ctx $ctx
     Write-Log "运行模式: $(if ($ctx.UseCpuMode) { 'CPU 兼容模式 (docker-compose.cpu.yml)' } else { 'NVIDIA GPU 加速模式' })" "INFO"
-    Invoke-DockerCommand -Ctx $ctx -Command "$prefix up -d --build"
+    try {
+        Invoke-DockerCommand -Ctx $ctx -Command "$prefix up -d --build"
+    } catch {
+        Write-Log "镜像拉取或容器构建失败：若为网络超时，请检查代理或配置 Docker 镜像加速源后重试（详见日志 $LogFile）。" "WARN"
+        throw
+    }
 
     # [9/9] 健康检查与汇总
-    Write-Log "[9/9] 执行服务健康检查..." "STEP"
+    Write-Log "[9/9] 执行服务健康检查与外部 LLM 连通性探测..." "STEP"
     $ok = Wait-ServicesHealthy -MaxWaitSec 180
+    Test-ExternalLlm
     if ($ok) {
         Write-Log "General-KB 部署成功！" "OK"
     } else {
-        Write-Log "容器已启动，但部分服务仍在加载模型，可稍后在菜单选择 [5] 查看状态。" "WARN"
+        Write-Log "容器已启动，但部分服务仍在加载模型，可稍后在菜单选择 [6] 查看状态。" "WARN"
     }
     Show-AccessUrls
 }
@@ -627,11 +691,76 @@ function Invoke-RestartServices {
     Show-AccessUrls
 }
 
+function Invoke-RebuildServices {
+    Write-Log "正在重新构建镜像并启动 General-KB 全部核心容器..." "STEP"
+    $ctx = Resolve-DockerContext
+    $prefix = Get-ComposePrefix -Ctx $ctx
+    Write-Log "Docker 环境: $($ctx.Mode) | 模式: $(if ($ctx.UseCpuMode) { 'CPU' } else { 'GPU' })" "INFO"
+    Invoke-DockerCommand -Ctx $ctx -Command "$prefix up -d --build"
+    $ok = Wait-ServicesHealthy -MaxWaitSec 180
+    Test-ExternalLlm
+    if ($ok) { Write-Log "镜像重建与服务启动完成，全部健康。" "OK" }
+    Show-AccessUrls
+}
+
+function Invoke-SwitchAuthMode {
+    $envPath = Join-Path $RepoRoot ".env"
+    if (-not (Test-Path $envPath)) {
+        Write-Log "尚未找到 .env 文件，请先在主菜单选择 [1] 执行首次一键部署。" "WARN"
+        return
+    }
+    $curMode = Get-EnvValue -EnvPath $envPath -Key "AUTH_MODE" -Default "local"
+    Write-Log "当前认证模式: AUTH_MODE=$curMode" "STEP"
+    Write-Host "  [1] local   - 独立登录模式（直接通过 localhost:8090 / 8088/admin 登录）" -ForegroundColor White
+    Write-Host "  [2] gateway - 外部网关统一认证模式（信任 Forward-Auth 身份头与防伪密钥）" -ForegroundColor White
+    Write-Host "  [0] 取消返回" -ForegroundColor DarkGray
+    $sel = Read-Host "请选择目标认证模式 [1/2/0]"
+    $targetMode = switch ("$sel".Trim()) {
+        "1" { "local" }
+        "2" { "gateway" }
+        default { Write-Log "已取消切换。" "INFO"; return }
+    }
+
+    if ($targetMode -eq "gateway") {
+        $existingSecret = Get-EnvValue -EnvPath $envPath -Key "GATEWAY_TRUST_SECRET"
+        if ($existingSecret) {
+            Write-Log "检测到已配置 GATEWAY_TRUST_SECRET（保留原密钥；如需更换请手动编辑 .env）" "OK"
+        } else {
+            $inputSecret = Read-Host "请输入 GATEWAY_TRUST_SECRET（直接回车将自动生成 48 位安全随机密钥）"
+            if ([string]::IsNullOrWhiteSpace($inputSecret)) {
+                $inputSecret = New-RandomSecret
+                Write-Log "已自动生成 GATEWAY_TRUST_SECRET（请同步配置到外部网关）: $inputSecret" "OK"
+            }
+            Set-EnvValue -EnvPath $envPath -Key "GATEWAY_TRUST_SECRET" -Value "$inputSecret".Trim()
+        }
+        $existingIps = Get-EnvValue -EnvPath $envPath -Key "TRUSTED_PROXY_IPS"
+        if (-not $existingIps) {
+            $inputIps = Read-Host "可选：请输入受信任网关 IP（TRUSTED_PROXY_IPS，直接回车不限制）"
+            if (-not [string]::IsNullOrWhiteSpace($inputIps)) {
+                Set-EnvValue -EnvPath $envPath -Key "TRUSTED_PROXY_IPS" -Value "$inputIps".Trim()
+            }
+        }
+    }
+
+    Set-EnvValue -EnvPath $envPath -Key "AUTH_MODE" -Value $targetMode
+    Write-Log "已更新 .env: AUTH_MODE=$targetMode" "OK"
+
+    if (Confirm-Action "是否立即重建并重启 kb-server 与 kb-agent 使新认证模式生效？") {
+        $ctx = Resolve-DockerContext
+        $prefix = Get-ComposePrefix -Ctx $ctx
+        Invoke-DockerCommand -Ctx $ctx -Command "$prefix up -d --force-recreate kb-server kb-agent"
+        $ok = Wait-ServicesHealthy -MaxWaitSec 120
+        if ($ok) { Write-Log "已切换至 AUTH_MODE=$targetMode 并健康就绪。" "OK" }
+    }
+}
+
 function Invoke-ShowStatus {
     Write-Log "查询 General-KB 运行状态与健康接口..." "STEP"
+    $envPath = Join-Path $RepoRoot ".env"
+    $curAuth = Get-EnvValue -EnvPath $envPath -Key "AUTH_MODE" -Default "local"
     $ctx = Resolve-DockerContext
     if ($ctx.Mode) {
-        Write-Log "Docker 运行环境: $($ctx.Mode) $(if ($ctx.WslDistro) { "($($ctx.WslDistro))" }) | 加速模式: $(if ($ctx.UseCpuMode) { 'CPU' } else { 'GPU' })" "INFO"
+        Write-Log "Docker 环境: $($ctx.Mode) $(if ($ctx.WslDistro) { "($($ctx.WslDistro))" }) | 加速模式: $(if ($ctx.UseCpuMode) { 'CPU' } else { 'GPU' }) | 认证模式: $curAuth" "INFO"
         Invoke-DockerCommand -Ctx $ctx -Command "docker compose ps"
     } else {
         Write-Log "未检测到运行中的 Docker 环境。" "WARN"
@@ -647,6 +776,7 @@ function Invoke-ShowStatus {
             Write-Log "$($ep.Name) -> 未就绪或未启动" "WARN"
         }
     }
+    Test-ExternalLlm
     Show-AccessUrls
 }
 
@@ -722,13 +852,15 @@ function Invoke-Dispatch {
     param([string]$Act)
     try {
         switch ($Act) {
-            "deploy"  { Invoke-EnvCheckAndDeploy }
-            "check"   { Invoke-EnvCheckAndDeploy -CheckOnlyMode }
-            "start"   { Invoke-StartServices }
-            "stop"    { Invoke-StopServices }
-            "restart" { Invoke-RestartServices }
-            "status"  { Invoke-ShowStatus }
-            "lan"     { Invoke-LanAccess }
+            "deploy"    { Invoke-EnvCheckAndDeploy }
+            "check"     { Invoke-EnvCheckAndDeploy -CheckOnlyMode }
+            "start"     { Invoke-StartServices }
+            "stop"      { Invoke-StopServices }
+            "restart"   { Invoke-RestartServices }
+            "rebuild"   { Invoke-RebuildServices }
+            "status"    { Invoke-ShowStatus }
+            "auth-mode" { Invoke-SwitchAuthMode }
+            "lan"       { Invoke-LanAccess }
         }
     } catch {
         Write-Log "执行失败: $($_.Exception.Message)" "ERROR"
@@ -748,28 +880,32 @@ while ($true) {
     Write-Host "============================================================" -ForegroundColor Cyan
     Write-Host "  General-KB Windows 统一运维入口" -ForegroundColor Cyan
     Write-Host "============================================================" -ForegroundColor Cyan
-    Write-Host "  [1] 首次一键部署（环境检查 / 配置引导 / 模型下载 / 启动）" -ForegroundColor White
+    Write-Host "  [1] 首次一键部署（环境检查 / 配置向导 / 数据库初始化 / 启动）" -ForegroundColor White
     Write-Host "  [2] 启动服务（自动适配 GPU / CPU 模式）" -ForegroundColor White
     Write-Host "  [3] 停止服务（安全停止，保留全部数据）" -ForegroundColor White
-    Write-Host "  [4] 重启服务" -ForegroundColor White
-    Write-Host "  [5] 查看服务状态与访问地址" -ForegroundColor White
-    Write-Host "  [6] 仅环境预检（只读检查，不动配置与容器）" -ForegroundColor White
-    Write-Host "  [7] 开启局域网访问（自动提权放行 8088 / 8090 防火墙）" -ForegroundColor White
+    Write-Host "  [4] 重启服务（不重新构建镜像）" -ForegroundColor White
+    Write-Host "  [5] 重新构建并重启（拉取新代码后使用）" -ForegroundColor White
+    Write-Host "  [6] 查看服务状态、健康检查与外部 LLM 连通性" -ForegroundColor White
+    Write-Host "  [7] 仅环境预检（只读检查，不动配置与容器）" -ForegroundColor White
+    Write-Host "  [8] 切换认证模式（local 独立登录 / gateway 统一网关）" -ForegroundColor White
+    Write-Host "  [9] 开启局域网访问（自动提权放行 8088 / 8090 防火墙）" -ForegroundColor White
     Write-Host "  [0] 退出" -ForegroundColor DarkGray
     Write-Host "============================================================" -ForegroundColor Cyan
 
-    $sel = Read-Host "请选择操作 [0-7]"
+    $sel = Read-Host "请选择操作 [0-9]"
     Write-Host ""
     switch ("$sel".Trim()) {
         "1" { Invoke-Dispatch -Act "deploy" }
         "2" { Invoke-Dispatch -Act "start" }
         "3" { Invoke-Dispatch -Act "stop" }
         "4" { Invoke-Dispatch -Act "restart" }
-        "5" { Invoke-Dispatch -Act "status" }
-        "6" { Invoke-Dispatch -Act "check" }
-        "7" { Invoke-Dispatch -Act "lan" }
+        "5" { Invoke-Dispatch -Act "rebuild" }
+        "6" { Invoke-Dispatch -Act "status" }
+        "7" { Invoke-Dispatch -Act "check" }
+        "8" { Invoke-Dispatch -Act "auth-mode" }
+        "9" { Invoke-Dispatch -Act "lan" }
         "0" { Write-Host "已退出 General-KB 运维工具。" -ForegroundColor DarkGray; exit 0 }
-        default { Write-Host "[WARN] 无效选项，请输入 0~7 之间的数字。" -ForegroundColor Yellow }
+        default { Write-Host "[WARN] 无效选项，请输入 0~9 之间的数字。" -ForegroundColor Yellow }
     }
     Write-Host ""
     Read-Host "按回车键返回主菜单" | Out-Null

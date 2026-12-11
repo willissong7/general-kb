@@ -28,10 +28,12 @@
 | 菜单 / 命令行直达 | 说明 |
 | :--- | :--- |
 | `start.bat` | 打开交互式导航菜单（推荐直接双击） |
-| `start.bat deploy` | 首次一键部署（环境检查、缺失依赖确认安装、`.env` 引导、执行 `sql/` 初始化、离线模型、启动与健康检查） |
+| `start.bat deploy` | 首次一键部署（环境检查、认证模式与预设引导、执行 `sql/` 初始化、离线模型、启动与健康/LLM 连通性探测） |
 | `start.bat start` / `stop` / `restart` | 日常启动 / 安全停止 / 重启全部容器（自动适配 GPU / CPU） |
-| `start.bat status` | 查看容器状态、健康接口与访问地址 |
+| `start.bat rebuild` | 重新构建镜像并重启（拉取新代码后使用） |
+| `start.bat status` | 查看容器状态、健康接口、当前认证模式与外部 LLM 连通性 |
 | `start.bat check` | 仅环境预检（只读，不改动配置与容器） |
+| `start.bat auth-mode` | 一键切换认证模式（`local` 独立登录 / `gateway` 统一网关，自动生成防伪密钥并重建生效） |
 | `start.bat lan` | 开启局域网访问（自动提权放行 8088 / 8090 防火墙） |
 
 > 数据库建表脚本与初始种子数据统一存放在 `sql/ddl/` 与 `sql/dml/`，由 `scripts/init_db.py` 及容器启动流程自动幂等执行。
