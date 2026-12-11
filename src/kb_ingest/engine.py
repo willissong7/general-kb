@@ -67,6 +67,7 @@ class IngestEngine:
         collection_name: Optional[str] = None,
         source_name: Optional[str] = None,
         recreate: bool = False,
+        stage_cb: Optional[Callable[[int, str], None]] = None,
     ) -> dict[str, object]:
         """Parse, deduplicate, embed, and upsert a single file into Qdrant."""
         custom_fields = self._custom_tagger_fields()
@@ -75,6 +76,9 @@ class IngestEngine:
             custom_fields=custom_fields,
         )
         self.alias_manager.ensure_versioned_collection(target_col, custom_fields=custom_fields)
+
+        if stage_cb:
+            stage_cb(8, f"正在解析文本与目录结构: {file_path.name}")
 
         doc_id, nodes = build_parent_child_nodes(
             file_path=file_path,
@@ -94,6 +98,9 @@ class IngestEngine:
                 "status": "empty",
             }
 
+        if stage_cb:
+            stage_cb(18, f"切分完成（共 {len(nodes)} 块），正在检查已有向量去重: {file_path.name}")
+
         if recreate:
             self.alias_manager.delete_document(target_col, doc_id)
             existing_ids: set[str] = set()
@@ -106,7 +113,8 @@ class IngestEngine:
         if pending:
             vector_store = self._build_vector_store(target_col)
             batch_size = self.settings.embed_batch_size
-            for idx in range(0, len(pending), batch_size):
+            total_pending = len(pending)
+            for idx in range(0, total_pending, batch_size):
                 batch = pending[idx : idx + batch_size]
                 embeddings = self._embed_model.get_text_embedding_batch(
                     [n.get_content() for n in batch]
@@ -114,6 +122,13 @@ class IngestEngine:
                 for node, vec in zip(batch, embeddings):
                     node.embedding = vec
                 vector_store.add(batch)
+                done = min(idx + len(batch), total_pending)
+                if stage_cb:
+                    pct = 20 + int((done / total_pending) * 78)
+                    stage_cb(
+                        pct,
+                        f"正在向量化写入 [{target_col}]: {file_path.name} ({done}/{total_pending} 块)",
+                    )
 
         return {
             "file_name": file_path.name,

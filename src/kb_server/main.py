@@ -295,45 +295,99 @@ async def api_admin_delete_collection(
     return {"status": "deleted", "collection": collection_name}
 
 
+def _allocate_unique_path(directory: Path, filename: str) -> Path:
+    """Return a non-colliding file path like 'name_2.pdf', 'name_3.pdf' when overwrite=False."""
+    base = Path(filename)
+    stem, suffix = base.stem, base.suffix
+    idx = 2
+    while True:
+        candidate = directory / f"{stem}_{idx}{suffix}"
+        if not candidate.exists():
+            return candidate
+        idx += 1
+
+
+@app.get("/api/v1/admin/raw-docs")
+async def api_admin_list_raw_docs(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    """Read-only scan of data/raw_docs/ cross-referenced with active Qdrant collection."""
+    files = await asyncio.to_thread(ingest_engine.scan_supported_files)
+    active_col = alias_manager.get_active_collection()
+    ingested_map: dict[str, int] = {}
+    if active_col:
+        docs = await asyncio.to_thread(alias_manager.list_documents, active_col)
+        for d in docs:
+            fname = str(d.get("file_name") or "")
+            if fname:
+                ingested_map[fname] = int(d.get("chunks_count") or 0)
+
+    items = []
+    for p in files:
+        stat = p.stat()
+        chunks = ingested_map.get(p.name, 0)
+        items.append(
+            {
+                "file_name": p.name,
+                "size_mb": round(stat.st_size / 1048576, 2),
+                "ingested": chunks > 0,
+                "chunks_count": chunks,
+            }
+        )
+    return {
+        "active_collection": active_col or settings.qdrant_initial_collection,
+        "total": len(items),
+        "items": items,
+    }
+
+
 @app.post("/api/v1/admin/upload", response_model=TaskInfo)
 async def api_admin_upload(
     file: UploadFile = File(...),
     source_name: Optional[str] = Form(default=None),
     auto_ingest: bool = Form(default=True),
+    overwrite: bool = Form(default=True),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> TaskInfo:
     """Save uploaded document atomically to raw_docs and optionally trigger async ingestion."""
-    filename = Path(file.filename or "uploaded_doc").name
-    suffix = Path(filename).suffix.lower()
+    raw_filename = Path(file.filename or "uploaded_doc").name
+    suffix = Path(raw_filename).suffix.lower()
     if suffix not in SUPPORTED_EXTENSIONS:
         raise HTTPException(status_code=400, detail=f"不支持的文件格式: {suffix}")
 
-    if filename in _active_upload_files:
+    settings.raw_docs_dir.mkdir(parents=True, exist_ok=True)
+    dest = settings.raw_docs_dir / raw_filename
+    existed_before = dest.exists()
+    renamed_from: Optional[str] = None
+
+    if existed_before and not overwrite:
+        dest = _allocate_unique_path(settings.raw_docs_dir, raw_filename)
+        renamed_from = raw_filename
+        should_recreate = False
+    else:
+        should_recreate = existed_before
+
+    final_filename = dest.name
+    if final_filename in _active_upload_files:
         raise HTTPException(
             status_code=409,
-            detail=f"文档「{filename}」正在解析入库中，请等待当前任务完成后再试",
+            detail=f"文档「{final_filename}」正在解析入库中，请等待当前任务完成后再试",
         )
 
-    settings.raw_docs_dir.mkdir(parents=True, exist_ok=True)
-    dest = settings.raw_docs_dir / filename
-    existed_before = dest.exists()
-    tmp_dest = settings.raw_docs_dir / f".{filename}.{os.urandom(4).hex()}.uploading.tmp"
-
-    _active_upload_files.add(filename)
+    tmp_dest = settings.raw_docs_dir / f".{final_filename}.{os.urandom(4).hex()}.uploading.tmp"
+    _active_upload_files.add(final_filename)
     try:
         with tmp_dest.open("wb") as out:
             shutil.copyfileobj(file.file, out)
         os.replace(tmp_dest, dest)
     except Exception:
         tmp_dest.unlink(missing_ok=True)
-        _active_upload_files.discard(filename)
+        _active_upload_files.discard(final_filename)
         raise
 
     if not auto_ingest:
-        _active_upload_files.discard(filename)
+        _active_upload_files.discard(final_filename)
 
         async def _noop(_tid: str) -> None:
-            task_manager.update_task(_tid, message=f"已保存文件 {filename}（未触发入库）")
+            task_manager.update_task(_tid, message=f"已保存文件 {final_filename}（未触发入库）")
 
         return task_manager.submit("upload", None, _noop)
 
@@ -341,22 +395,33 @@ async def api_admin_upload(
 
     async def _run_ingest(task_id: str) -> None:
         try:
-            mode_label = "同名覆盖重刷" if existed_before else "新增入库"
+            if renamed_from:
+                mode_label = f"保留原文件，已重命名为 {final_filename}"
+            elif should_recreate:
+                mode_label = "同名覆盖重刷"
+            else:
+                mode_label = "新增入库"
+
+            def _on_stage(pct: int, msg: str) -> None:
+                task_manager.update_task(task_id, progress=pct, message=msg)
+
             task_manager.update_task(
                 task_id,
-                progress=20,
-                message=f"正在解析并向量化 ({mode_label} -> {target_col}): {filename}",
+                progress=5,
+                total_files=1,
+                message=f"准备入库 ({mode_label} -> {target_col}): {final_filename}",
             )
             res = await asyncio.to_thread(
                 ingest_engine.ingest_single_file,
                 dest,
                 target_col,
                 source_name,
-                existed_before,
+                should_recreate,
+                _on_stage,
             )
             if res.get("status") == "empty" or int(res.get("total", 0)) == 0:
                 raise RuntimeError(
-                    f"未从「{filename}」提取到有效文本（可能为纯图片扫描版 PDF 或空文件）"
+                    f"未从「{final_filename}」提取到有效文本（可能为纯图片扫描版 PDF 或空文件）"
                 )
             task_manager.update_task(
                 task_id,
@@ -364,10 +429,10 @@ async def api_admin_upload(
                 total_files=1,
                 inserted_chunks=int(res["inserted"]),
                 skipped_chunks=int(res["skipped"]),
-                message=f"完成 {filename} -> [{target_col}]: 新增 {res['inserted']} 条，跳过 {res['skipped']} 条",
+                message=f"完成 {final_filename} -> [{target_col}]: 新增 {res['inserted']} 条，跳过 {res['skipped']} 条",
             )
         finally:
-            _active_upload_files.discard(filename)
+            _active_upload_files.discard(final_filename)
 
     return task_manager.submit("ingest", target_col, _run_ingest)
 
@@ -377,50 +442,85 @@ async def api_admin_ingest(
     req: IngestTriggerRequest,
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> TaskInfo:
-    """Trigger incremental scan/ingestion of raw_docs in a non-blocking background worker."""
+    """Trigger ingestion for selected raw_docs files (or full directory) with fine-grained progress."""
+    target_col = alias_manager.get_active_collection() or settings.qdrant_initial_collection
+
     async def _run(task_id: str) -> None:
-        if req.file_name:
-            target = settings.raw_docs_dir / Path(req.file_name).name
-            if not target.is_file():
-                raise FileNotFoundError(f"文件不存在: {target}")
-            task_manager.update_task(task_id, total_files=1, message=f"正在刷入: {target.name}")
-            res = await asyncio.to_thread(
-                ingest_engine.ingest_single_file, target, None, req.source_name, False
-            )
-            task_manager.update_task(
-                task_id,
-                processed_files=1,
-                inserted_chunks=int(res["inserted"]),
-                skipped_chunks=int(res["skipped"]),
-                message=f"完成 {target.name}: 新增 {res['inserted']}，跳过 {res['skipped']}",
-            )
-            return
+        selected: list[Path] = []
+        if req.file_names:
+            for name in req.file_names:
+                p = settings.raw_docs_dir / Path(name).name
+                if p.is_file():
+                    selected.append(p)
+            if not selected:
+                raise FileNotFoundError("未找到所选文件，请重新扫描目录")
+        elif req.file_name:
+            p = settings.raw_docs_dir / Path(req.file_name).name
+            if not p.is_file():
+                raise FileNotFoundError(f"文件不存在: {p.name}")
+            selected = [p]
+        else:
+            selected = await asyncio.to_thread(ingest_engine.scan_supported_files)
+            if not selected:
+                task_manager.update_task(task_id, message="raw_docs 目录暂无可入库文档")
+                return
 
-        def _on_progress(done: int, total: int, ins: int, skip: int, fname: str) -> None:
-            pct = int(10 + 85 * (done / max(total, 1)))
-            task_manager.update_task(
-                task_id,
-                progress=pct,
-                processed_files=done,
-                total_files=total,
-                inserted_chunks=ins,
-                skipped_chunks=skip,
-                message=f"已处理 ({done}/{total}): {fname}",
-            )
-
-        summary = await asyncio.to_thread(
-            ingest_engine.ingest_directory, None, None, False, _on_progress
-        )
+        total_files = len(selected)
+        total_inserted = 0
+        total_skipped = 0
         task_manager.update_task(
             task_id,
-            processed_files=summary["processed_files"],
-            total_files=summary["processed_files"],
-            inserted_chunks=summary["inserted_chunks"],
-            skipped_chunks=summary["skipped_chunks"],
-            message=f"目录扫描完成: 共 {summary['processed_files']} 份文档，新增 {summary['inserted_chunks']} 条",
+            progress=5,
+            total_files=total_files,
+            message=f"共选中 {total_files} 份文档，准备刷入 [{target_col}]...",
         )
 
-    return task_manager.submit("ingest", alias_manager.get_active_collection(), _run)
+        for idx, file_path in enumerate(selected, start=1):
+            base_pct = int(((idx - 1) / total_files) * 90) + 5
+            span_pct = max(1, int(90 / total_files))
+
+            def _on_stage(file_pct: int, msg: str, _idx: int = idx, _bp: int = base_pct, _sp: int = span_pct) -> None:
+                overall = min(98, _bp + int((file_pct / 100) * _sp))
+                task_manager.update_task(
+                    task_id,
+                    progress=overall,
+                    processed_files=_idx - 1,
+                    total_files=total_files,
+                    inserted_chunks=total_inserted,
+                    skipped_chunks=total_skipped,
+                    message=f"({_idx}/{total_files}) {msg}",
+                )
+
+            res = await asyncio.to_thread(
+                ingest_engine.ingest_single_file,
+                file_path,
+                target_col,
+                req.source_name if total_files == 1 else None,
+                req.recreate,
+                _on_stage,
+            )
+            total_inserted += int(res["inserted"])
+            total_skipped += int(res["skipped"])
+            task_manager.update_task(
+                task_id,
+                progress=min(98, int((idx / total_files) * 95)),
+                processed_files=idx,
+                total_files=total_files,
+                inserted_chunks=total_inserted,
+                skipped_chunks=total_skipped,
+                message=f"已完成 ({idx}/{total_files}) {file_path.name}: 累计新增 {total_inserted} 条，跳过 {total_skipped} 条",
+            )
+
+        task_manager.update_task(
+            task_id,
+            processed_files=total_files,
+            total_files=total_files,
+            inserted_chunks=total_inserted,
+            skipped_chunks=total_skipped,
+            message=f"入库完成 -> [{target_col}]: 共 {total_files} 份文档，新增 {total_inserted} 条，跳过 {total_skipped} 条",
+        )
+
+    return task_manager.submit("ingest", target_col, _run)
 
 
 @app.post("/api/v1/admin/replace/{doc_id}", response_model=TaskInfo)

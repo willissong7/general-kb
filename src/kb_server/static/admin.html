@@ -395,7 +395,15 @@
                 </svg>
                 <span x-text="uploading ? (uploadProgress < 100 ? `上传中 ${uploadProgress}%` : '服务端接收处理中...') : '上传并刷入'"></span>
               </button>
-              <button @click="scanAndIngest()" :disabled="uploading" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 border border-slate-200 text-slate-700 text-xs font-medium">扫描 raw_docs</button>
+              <button @click="scanRawDocs()" :disabled="uploading || scanningRawDocs" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 border border-slate-200 text-slate-700 text-xs font-medium"
+                x-text="scanningRawDocs ? '扫描中...' : '扫描本地目录'"></button>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-600">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input type="checkbox" x-model="uploadOverwrite" :disabled="uploading" class="rounded border-slate-300 text-blue-600" />
+                <span>同名文档覆盖重刷</span>
+                <span class="text-slate-400">（关闭时保留原文件并自动重命名）</span>
+              </label>
             </div>
             <div x-show="uploading" x-cloak class="space-y-1">
               <div class="flex items-center justify-between text-[11px] text-slate-600">
@@ -404,6 +412,43 @@
               </div>
               <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
                 <div class="h-full bg-blue-600 transition-all duration-150" :style="`width: ${uploadProgress}%`"></div>
+              </div>
+            </div>
+            <!-- 扫描本地 raw_docs 目录结果与勾选刷入面板 -->
+            <div x-show="showRawDocsPicker" x-cloak class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <div class="font-semibold text-slate-800">
+                  <span>本地目录文档（共 </span><span x-text="rawDocsList.length"></span><span> 份）</span>
+                  <span class="text-[11px] font-normal text-slate-500 ml-1" x-text="`目标库: ${rawDocsTargetCol}`"></span>
+                </div>
+                <div class="flex items-center gap-2 text-[11px]">
+                  <button @click="selectAllRawDocs()" class="text-blue-600 hover:underline">全选</button>
+                  <button @click="selectUningestedRawDocs()" class="text-amber-700 hover:underline">仅选未入库</button>
+                  <button @click="selectedRawDocs = []" class="text-slate-500 hover:underline">清空</button>
+                  <button @click="showRawDocsPicker = false" class="text-slate-400 hover:text-slate-700">收起</button>
+                </div>
+              </div>
+              <div class="max-h-44 overflow-y-auto thin-scroll space-y-1.5 pr-1">
+                <template x-for="item in rawDocsList" :key="item.file_name">
+                  <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 cursor-pointer text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <input type="checkbox" :value="item.file_name" x-model="selectedRawDocs" class="rounded border-slate-300 text-blue-600 shrink-0" />
+                      <span class="truncate text-slate-800 font-medium" x-text="item.file_name"></span>
+                      <span class="text-[10px] text-slate-400 shrink-0" x-text="`${item.size_mb} MB`"></span>
+                    </div>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-medium shrink-0"
+                      :class="item.ingested ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'"
+                      x-text="item.ingested ? `已入库 · ${item.chunks_count} 块` : '未入库'"></span>
+                  </label>
+                </template>
+                <div x-show="rawDocsList.length === 0" class="py-3 text-center text-xs text-slate-400">本地目录暂无可入库文档</div>
+              </div>
+              <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-200">
+                <span class="text-[11px] text-slate-500 mr-auto" x-text="`已选 ${selectedRawDocs.length} 份`"></span>
+                <button @click="ingestSelectedRawDocs()" :disabled="selectedRawDocs.length === 0"
+                  class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-semibold text-white">
+                  刷入所选文档
+                </button>
               </div>
             </div>
           </div>
@@ -513,21 +558,37 @@
                 <button @click="taskFilter='failed'" :class="taskFilter==='failed' ? 'bg-red-50 text-red-700 border-red-200 font-semibold' : 'bg-white text-slate-500 border-slate-200'" class="px-2 py-0.5 rounded border">失败</button>
               </div>
             </div>
-            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 font-mono text-[11px] space-y-2.5 max-h-64 overflow-y-auto thin-scroll">
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs space-y-2.5 max-h-64 overflow-y-auto thin-scroll">
               <template x-for="t in filteredTasks()" :key="t.task_id">
-                <div class="space-y-1 pb-2 border-b border-slate-200 last:border-0">
-                  <div class="flex items-center justify-between font-semibold"
-                    :class="{'text-emerald-700': t.status==='completed', 'text-amber-700': t.status==='running', 'text-red-600': t.status==='failed', 'text-slate-500': t.status==='pending'}">
-                    <span x-text="`[${t.task_id}] ${t.task_type.toUpperCase()} · ${t.status.toUpperCase()}`"></span>
-                    <span x-text="`${t.progress}%`"></span>
+                <div class="space-y-1.5 pb-2.5 border-b border-slate-200 last:border-0">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0"
+                        :class="{
+                          'bg-emerald-100 text-emerald-700': t.status==='completed',
+                          'bg-amber-100 text-amber-800': t.status==='running',
+                          'bg-red-100 text-red-700': t.status==='failed',
+                          'bg-slate-200 text-slate-600': t.status==='pending'
+                        }"
+                        x-text="t.status==='completed' ? '已完成' : (t.status==='running' ? '处理中' : (t.status==='failed' ? '失败' : '排队中'))"></span>
+                      <span class="text-[11px] font-medium text-slate-700 truncate"
+                        x-text="t.target_collection ? `目标库: ${t.target_collection}` : t.task_type"></span>
+                    </div>
+                    <span class="font-mono text-[11px] font-semibold shrink-0"
+                      :class="{'text-emerald-700': t.status==='completed', 'text-blue-600': t.status==='running', 'text-red-600': t.status==='failed', 'text-slate-500': t.status==='pending'}"
+                      x-text="`${t.progress}%`"></span>
                   </div>
-                  <div class="text-slate-600" x-text="t.error ? t.error : t.message"></div>
+                  <div class="text-[11px] leading-relaxed break-words"
+                    :class="t.error ? 'text-red-600 font-medium' : 'text-slate-600'"
+                    x-text="t.error ? t.error : t.message"></div>
                   <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                    <div class="h-full bg-blue-600 transition-all duration-300" :style="`width: ${t.progress}%`"></div>
+                    <div class="h-full transition-all duration-300"
+                      :class="{'bg-emerald-500': t.status==='completed', 'bg-blue-600 animate-pulse': t.status==='running', 'bg-red-500': t.status==='failed', 'bg-slate-400': t.status==='pending'}"
+                      :style="`width: ${t.progress}%`"></div>
                   </div>
                 </div>
               </template>
-              <div x-show="filteredTasks().length === 0" class="text-slate-400">暂无任务日志 · 系统就绪...</div>
+              <div x-show="filteredTasks().length === 0" class="text-slate-400 text-[11px]">暂无任务日志 · 系统就绪...</div>
             </div>
           </div>
         </section>
@@ -1255,8 +1316,14 @@
 
         isDragging: false,
         selectedFileName: '',
+        uploadOverwrite: true,
         uploading: false,
         uploadProgress: 0,
+        scanningRawDocs: false,
+        showRawDocsPicker: false,
+        rawDocsTargetCol: '',
+        rawDocsList: [],
+        selectedRawDocs: [],
         uiConfig: {
           config_version: 1,
           system: { id: 'general', name: '本地智能知识库助手', subtitle: '本地权威循证检索与问答' },
@@ -1870,6 +1937,7 @@
           fd.append('file', file);
           if (this.uploadSourceName.trim()) fd.append('source_name', this.uploadSourceName.trim());
           fd.append('auto_ingest', 'true');
+          fd.append('overwrite', this.uploadOverwrite ? 'true' : 'false');
 
           this.uploading = true;
           this.uploadProgress = 0;
@@ -1919,9 +1987,40 @@
             this.uploadProgress = 0;
           }
         },
-        async scanAndIngest() {
-          await fetch('/api/v1/admin/ingest', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
-          this.showToast('已触发目录扫描入库');
+        async scanRawDocs() {
+          this.scanningRawDocs = true;
+          try {
+            const res = await fetch('/api/v1/admin/raw-docs');
+            if (!res.ok) return this.showToast('扫描目录失败: HTTP ' + res.status, 'error');
+            const data = await res.json();
+            this.rawDocsTargetCol = data.active_collection || '';
+            this.rawDocsList = data.items || [];
+            // 默认自动勾选尚未入库的文档，方便直接刷入
+            this.selectedRawDocs = this.rawDocsList.filter(i => !i.ingested).map(i => i.file_name);
+            this.showRawDocsPicker = true;
+            this.showToast(`扫描完成：共 ${this.rawDocsList.length} 份文档，其中 ${this.selectedRawDocs.length} 份未入库`);
+          } catch (err) {
+            this.showToast('扫描目录失败: ' + (err?.message || '网络异常'), 'error');
+          } finally {
+            this.scanningRawDocs = false;
+          }
+        },
+        selectAllRawDocs() {
+          this.selectedRawDocs = this.rawDocsList.map(i => i.file_name);
+        },
+        selectUningestedRawDocs() {
+          this.selectedRawDocs = this.rawDocsList.filter(i => !i.ingested).map(i => i.file_name);
+        },
+        async ingestSelectedRawDocs() {
+          if (!this.selectedRawDocs.length) return this.showToast('请先勾选要刷入的文档', 'warn');
+          const res = await fetch('/api/v1/admin/ingest', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ file_names: this.selectedRawDocs })
+          });
+          if (!res.ok) return this.showToast('提交入库任务失败: HTTP ' + res.status, 'error');
+          this.showToast(`已提交 ${this.selectedRawDocs.length} 份文档的入库任务`);
+          this.showRawDocsPicker = false;
           await this.fetchTasks();
         },
         async replaceDoc(docId) {

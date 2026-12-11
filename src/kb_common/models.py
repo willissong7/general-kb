@@ -124,10 +124,12 @@ class TaskInfo(BaseModel):
 
 
 class IngestTriggerRequest(BaseModel):
-    """Request to trigger incremental ingestion of raw_docs."""
+    """Request to trigger incremental ingestion of raw_docs (single, selected list, or all)."""
 
     file_name: Optional[str] = None
+    file_names: Optional[list[str]] = None
     source_name: Optional[str] = None
+    recreate: bool = False
 
 
 class ReindexRequest(BaseModel):
