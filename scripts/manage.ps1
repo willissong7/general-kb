@@ -616,37 +616,34 @@ function Invoke-EnvCheckAndDeploy {
         }
     }
 
-    # [7/9] Embedding + Reranker 模型下载
+    # [7/9] Embedding + Reranker 模型下载（零依赖直连阿里魔搭，无需安装 modelscope 包）
     Write-Log "[7/9] 检查 Embedding & Reranker 本地模型权重..." "STEP"
     $EmbDir = Join-Path $RepoRoot "data\models\embedding\Qwen\Qwen3-Embedding-0.6B"
     $RerankDir = Join-Path $RepoRoot "data\models\reranking\BAAI\bge-reranker-v2-m3"
-    if ((Test-Path $EmbDir) -and (Test-Path $RerankDir)) {
-        Write-Log "本地 Embedding 与 Reranker 模型目录均已就绪，跳过下载" "OK"
+    $EmbFile = Join-Path $EmbDir "model.safetensors"
+    $RerankFile = Join-Path $RerankDir "model.safetensors"
+    if ((Test-Path $EmbFile) -and (Test-Path $RerankFile)) {
+        Write-Log "本地 Embedding 与 Reranker 模型权重均已就绪，跳过下载" "OK"
     } elseif ($effectiveSkipModels -or (-not $PyInfo)) {
         Write-Log "跳过本地离线下载（将由 infinity-models 启动时自动在线拉取）" "INFO"
     } else {
+        Write-Log "开始从阿里魔搭 (ModelScope) 直连下载 Embedding + Reranker 权重（零额外依赖，约 3.3 GB）..." "INFO"
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
-            & $PyInfo.Exe -c "import modelscope" 2>$null
-            $hasMs = ($LASTEXITCODE -eq 0)
-            if (-not $hasMs -and (Confirm-Action "是否安装 modelscope 包以提前从魔搭下载模型？（可选；选 N 不安装，容器启动时会自动通过国内镜像 hf-mirror.com 下载）" -DefaultYes $false)) {
-                & $PyInfo.Exe -m pip install -U modelscope 2>&1 | ForEach-Object { Add-Content -Path $LogFile -Value $_.ToString() -Encoding UTF8 }
-                $hasMs = ($LASTEXITCODE -eq 0)
+            & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm 2>&1 | ForEach-Object {
+                $t = $_.ToString()
+                Write-Host $t
+                Add-Content -Path $LogFile -Value $t -Encoding UTF8
             }
-            if ($hasMs) {
-                Write-Log "开始下载 Embedding + Reranker 权重（--skip-llm，不下载 5GB LLM）..." "INFO"
-                & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm 2>&1 | ForEach-Object {
-                    $t = $_.ToString()
-                    Write-Host $t
-                    Add-Content -Path $LogFile -Value $t -Encoding UTF8
-                }
+            if ($LASTEXITCODE -ne 0) {
+                Write-Log "ModelScope 下载未完全成功，容器启动时将尝试在线拉取（可稍后重试）" "WARN"
             }
         } finally {
             $ErrorActionPreference = $prevEap
         }
     }
-    if ((Test-Path $EmbDir) -and (Test-Path $RerankDir)) {
+    if ((Test-Path $EmbFile) -and (Test-Path $RerankFile)) {
         Set-EnvValue -EnvPath $EnvFile -Key "INFINITY_EMBEDDING_PATH" -Value "/data/models/embedding/Qwen/Qwen3-Embedding-0.6B"
         Set-EnvValue -EnvPath $EnvFile -Key "INFINITY_RERANKER_PATH" -Value "/data/models/reranking/BAAI/bge-reranker-v2-m3"
         Write-Log "已在 .env 启用本地离线模型挂载路径" "OK"
