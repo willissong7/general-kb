@@ -51,7 +51,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (General-KB Model Downloader)"}
 CHUNK_BYTES = 512 * 1024  # 512 KiB
 BAR_WIDTH = 22
 MAX_WORKERS = 4
-MAX_RETRIES = 3
+MAX_RETRIES = 10
 
 
 def _append_log(log_file: Path | None, message: str) -> None:
@@ -76,7 +76,7 @@ def _list_repo_files(repo_id: str) -> list[dict]:
         except Exception as exc:
             last_err = exc
             if attempt < MAX_RETRIES:
-                time.sleep(2 ** attempt)
+                time.sleep(min(10, 2 * attempt))
     raise RuntimeError(f"获取 ModelScope 仓库 {repo_id} 文件清单失败（已重试 {MAX_RETRIES} 次）: {last_err}")
 
 

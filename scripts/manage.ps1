@@ -400,7 +400,8 @@ function Invoke-ResumableDownload {
         [Parameter(Mandatory = $true)][string]$Url,
         [Parameter(Mandatory = $true)][string]$DestPath,
         [long]$MinBytes = 1048576,
-        [string]$Label = "安装包"
+        [string]$Label = "安装包",
+        [int]$MaxAutoRetries = 10
     )
     $parent = Split-Path -Parent $DestPath
     if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
@@ -415,45 +416,56 @@ function Invoke-ResumableDownload {
     $hasCurl = [bool](Get-Command curl.exe -ErrorAction SilentlyContinue)
     if (-not $hasCurl) {
         Write-Log "未找到系统 curl.exe，回退使用 Invoke-WebRequest 下载 ${Label}..." "WARN"
-        try {
-            Invoke-WebRequest -Uri $Url -OutFile $partPath -UseBasicParsing
-            if ((Test-Path $partPath) -and ((Get-Item $partPath).Length -ge $MinBytes)) {
-                Move-Item -Path $partPath -Destination $DestPath -Force
-                return $true
+        for ($attempt = 1; $attempt -le $MaxAutoRetries; $attempt++) {
+            try {
+                Invoke-WebRequest -Uri $Url -OutFile $partPath -UseBasicParsing
+                if ((Test-Path $partPath) -and ((Get-Item $partPath).Length -ge $MinBytes)) {
+                    Move-Item -Path $partPath -Destination $DestPath -Force
+                    return $true
+                }
+            } catch {
+                Write-Log "下载 ${Label} 失败 (第 $attempt/$MaxAutoRetries 次): $($_.Exception.Message)" "WARN"
             }
-        } catch {
-            Write-Log "下载 ${Label} 失败: $($_.Exception.Message)" "ERROR"
+            if ($attempt -lt $MaxAutoRetries) { Start-Sleep -Seconds 3 }
         }
+        Write-Log "${Label} 连续尝试 $MaxAutoRetries 次仍失败。" "ERROR"
         return $false
     }
 
     if (Test-Path $partPath) {
         $partMb = [math]::Round((Get-Item $partPath).Length / 1MB, 1)
-        Write-Log "检测到未完成缓存 (${partMb} MB)，将自动断点续传 ${Label}..." "INFO"
+        Write-Log "检测到未完成缓存 (${partMb} MB)，将自动断点续传 ${Label}（中断自动重试最多 $MaxAutoRetries 次）..." "INFO"
     } else {
-        Write-Log "正在直连下载 ${Label}（支持断点续传与自动重试）..." "INFO"
+        Write-Log "正在直连下载 ${Label}（支持断点续传，中断自动重试最多 $MaxAutoRetries 次）..." "INFO"
     }
 
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    & curl.exe -fL -C - --retry 3 --retry-delay 3 --connect-timeout 20 --progress-bar -o $partPath $Url
-    $cExit = $LASTEXITCODE
-    if ($cExit -eq 33) {
-        Remove-Item -Path $partPath -Force -ErrorAction SilentlyContinue
-        & curl.exe -fL --retry 3 --retry-delay 3 --connect-timeout 20 --progress-bar -o $partPath $Url
+    $cExit = 1
+    for ($attempt = 1; $attempt -le $MaxAutoRetries; $attempt++) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & curl.exe -fL -C - --connect-timeout 20 --speed-time 30 --speed-limit 1024 --progress-bar -o $partPath $Url
         $cExit = $LASTEXITCODE
-    }
-    $ErrorActionPreference = $prevEap
+        if ($cExit -eq 33) {
+            # HTTP 416 / Range 异常：清理损坏 .part
+            Remove-Item -Path $partPath -Force -ErrorAction SilentlyContinue
+        }
+        $ErrorActionPreference = $prevEap
 
-    if ($cExit -eq 0 -and (Test-Path $partPath) -and ((Get-Item $partPath).Length -ge $MinBytes)) {
-        Move-Item -Path $partPath -Destination $DestPath -Force
-        $mb = [math]::Round((Get-Item $DestPath).Length / 1MB, 1)
-        Write-Log "${Label} 下载完成 (${mb} MB) -> $DestPath" "OK"
-        return $true
-    }
+        if ($cExit -eq 0 -and (Test-Path $partPath) -and ((Get-Item $partPath).Length -ge $MinBytes)) {
+            Move-Item -Path $partPath -Destination $DestPath -Force
+            $mb = [math]::Round((Get-Item $DestPath).Length / 1MB, 1)
+            Write-Log "${Label} 下载完成 (${mb} MB) -> $DestPath" "OK"
+            return $true
+        }
 
-    $curMb = if (Test-Path $partPath) { [math]::Round((Get-Item $partPath).Length / 1MB, 1) } else { 0 }
-    Write-Log "${Label} 下载中断 (curl ExitCode=$cExit，已保留 ${curMb} MB 断点缓存)。" "ERROR"
+        $curMb = if (Test-Path $partPath) { [math]::Round((Get-Item $partPath).Length / 1MB, 1) } else { 0 }
+        if ($attempt -lt $MaxAutoRetries) {
+            Write-Log "${Label} 下载中断 (ExitCode=$cExit，已缓存 ${curMb} MB)，3 秒后自动断点续传 (第 $attempt/$MaxAutoRetries 次)..." "WARN"
+            Start-Sleep -Seconds 3
+        } else {
+            Write-Log "${Label} 已连续自动重试 $MaxAutoRetries 次仍未完成 (ExitCode=$cExit，已保留 ${curMb} MB 断点缓存)。" "ERROR"
+        }
+    }
     return $false
 }
 
