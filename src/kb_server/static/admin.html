@@ -213,7 +213,7 @@
         <button @click="openConfigTab()"
                 :class="activeTab==='config' ? 'border-blue-600 text-blue-700 bg-white font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'"
                 class="px-4 py-2.5 text-xs border-b-2 transition whitespace-nowrap flex items-center gap-1.5">
-          <span>⚙️ 系统配置（热生效）</span>
+          <span>⚙️ 系统配置</span>
           <span x-show="configDirty" x-cloak class="w-2 h-2 rounded-full bg-amber-500"></span>
         </button>
       </div>
@@ -263,7 +263,7 @@
           <div class="card rounded-2xl p-4 flex items-center justify-between">
             <div>
               <div class="text-xs text-slate-600 font-semibold">知识分类分布</div>
-              <div class="text-[11px] text-slate-400 mt-1">实时聚合 Payload</div>
+              <div class="text-[11px] text-slate-400 mt-1">按分类实时统计</div>
             </div>
             <div id="categoryChart" class="w-28 h-24"></div>
           </div>
@@ -525,7 +525,7 @@
             混合检索实验舱（Dense + Sparse BM25 + Rerank）
           </h2>
           <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-700">
-            支持多库灰度对比 &amp; Qdrant Payload 动态过滤
+            支持多版本对比与自定义条件筛选
           </span>
         </div>
         <div class="flex flex-wrap gap-2.5">
@@ -693,15 +693,15 @@
           <div class="lg:col-span-9 card rounded-2xl p-6 space-y-5 text-xs" x-if="configForm">
             <!-- Section 1: 基础与品牌 -->
             <div x-show="configSection === 'brand'" class="space-y-4">
-              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">基础与品牌文案（实时热生效）</h3>
-              <!-- 系统图标上传（Base64 存 DB） -->
+              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">基础与品牌</h3>
+              <!-- 系统图标上传 -->
               <div class="flex flex-wrap items-center gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div class="w-14 h-14 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center shrink-0">
                   <img :src="configForm.system.icon_base64 || uiConfig.system.icon_base64" alt="系统图标" class="w-full h-full object-cover" />
                 </div>
                 <div class="flex-1 min-w-[200px] space-y-1">
-                  <div class="font-bold text-slate-800">系统品牌图标（Icon · Base64 存入数据库）</div>
-                  <div class="text-[11px] text-slate-500">支持 PNG / SVG / JPG / WebP（≤ 250KB），保存后 /admin 与 /chat 顶部 Logo 及浏览器标签 Favicon 实时同步更新。</div>
+                  <div class="font-bold text-slate-800">系统品牌图标</div>
+                  <div class="text-[11px] text-slate-500">上传后自动同步至问答页、管理台与浏览器标签页（支持 PNG / SVG / JPG / WebP，≤ 250KB）。</div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                   <input type="file" x-ref="iconFileInput" class="hidden" accept="image/png,image/svg+xml,image/jpeg,image/webp,image/x-icon" @change="handleIconUpload($event)" />
@@ -712,15 +712,15 @@
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-slate-600 font-medium mb-1">实例标识 (id)</label>
+                  <label class="block text-slate-600 font-medium mb-1">实例标识</label>
                   <input type="text" x-model="configForm.system.id" @input="configDirty=true" class="field-input font-mono" />
                 </div>
                 <div>
-                  <label class="block text-slate-600 font-medium mb-1">品牌名称 (name)</label>
+                  <label class="block text-slate-600 font-medium mb-1">品牌名称</label>
                   <input type="text" x-model="configForm.system.name" @input="configDirty=true" class="field-input" />
                 </div>
                 <div class="sm:col-span-2">
-                  <label class="block text-slate-600 font-medium mb-1">副标题 (subtitle)</label>
+                  <label class="block text-slate-600 font-medium mb-1">副标题</label>
                   <input type="text" x-model="configForm.system.subtitle" @input="configDirty=true" class="field-input" />
                 </div>
                 <div class="sm:col-span-2">
@@ -758,10 +758,10 @@
 
             <!-- Section 2: 大模型与检索 -->
             <div x-show="configSection === 'llm'" class="space-y-5">
-              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">公用 LLM 接入与在线检索参数（实时热生效）</h3>
+              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">模型与检索设置</h3>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div class="sm:col-span-2">
-                  <label class="block text-slate-600 font-medium mb-1">公用 LLM API 地址（OpenAI 兼容，IP:端口）</label>
+                  <label class="block text-slate-600 font-medium mb-1">大模型服务地址（兼容 OpenAI 接口）</label>
                   <div class="flex gap-2">
                     <input type="text" x-model="configForm.llm.base_url" @input="configDirty=true" placeholder="http://host.docker.internal:8081/v1" class="field-input font-mono flex-1" />
                     <button @click="testLlmConn()" :disabled="llmTestBusy"
@@ -781,7 +781,7 @@
                   </div>
                 </div>
                 <div>
-                  <label class="block text-slate-600 font-medium mb-1">对话模型名 (model_name)</label>
+                  <label class="block text-slate-600 font-medium mb-1">对话模型</label>
                   <input type="text" x-model="configForm.llm.model_name" @input="configDirty=true" class="field-input font-mono" />
                 </div>
                 <div>
@@ -800,15 +800,16 @@
                   <input type="number" step="0.05" min="0" max="1" x-model.number="configForm.retrieval.low_confidence_threshold" @input="configDirty=true" class="field-input font-mono" />
                 </div>
                 <div>
-                  <label class="block text-slate-600 font-medium mb-1">初筛候选数 (Prefetch)</label>
+                  <label class="block text-slate-600 font-medium mb-1">初筛候选条数</label>
                   <input type="number" min="5" max="100" x-model.number="configForm.retrieval.prefetch_limit" @input="configDirty=true" class="field-input font-mono" />
                 </div>
               </div>
 
-              <!-- 静态 .env 只读摘要 -->
+              <!-- 底层服务连接信息 -->
               <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-slate-700">静态基础设施状态（来自 .env · 只读，修改需重启容器）</span>
+                  <span class="font-bold text-slate-700">底层服务连接信息</span>
+                  <span class="text-[11px] text-slate-400">由部署环境托管 · 只读</span>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] text-slate-600">
                   <div>Qdrant: <span class="text-slate-900" x-text="infraReadonly.qdrant_url"></span></div>
@@ -823,29 +824,29 @@
             <!-- Section 3: 🌐 网络数据源（双源并行检索） -->
             <div x-show="configSection === 'web_search'" class="space-y-4">
               <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-                <h3 class="text-sm font-bold text-slate-900">🌐 外部权威网络数据源（双源并行检索 · 实时热生效）</h3>
+                <h3 class="text-sm font-bold text-slate-900">🌐 外部网络搜索</h3>
                 <label class="inline-flex items-center gap-2 cursor-pointer font-semibold" :class="configForm.web_search.enabled ? 'text-emerald-700' : 'text-slate-500'">
                   <input type="checkbox" x-model="configForm.web_search.enabled" @change="configDirty=true" class="rounded text-emerald-600" />
-                  <span x-text="configForm.web_search.enabled ? '已启用联网检索' : '已关闭（纯离线模式）'"></span>
+                  <span x-text="configForm.web_search.enabled ? '已启用联网补充' : '已关闭（仅本地知识库）'"></span>
                 </label>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-slate-600 font-medium mb-1">触发模式 (trigger_mode)</label>
+                  <label class="block text-slate-600 font-medium mb-1">联网触发方式</label>
                   <select x-model="configForm.web_search.trigger_mode" @change="configDirty=true" class="field-input">
-                    <option value="parallel">并行双源（本地知识库 + 权威网站同步检索融合）</option>
-                    <option value="fallback">低置信兜底（仅本地未命中时联网补充）</option>
-                    <option value="manual">对话页手动开关（由用户在 /chat 自行勾选）</option>
+                    <option value="parallel">并行补充（本地知识库与外部网站同步检索）</option>
+                    <option value="fallback">兜底补充（仅本地未命中时联网查找）</option>
+                    <option value="manual">手动控制（由用户在问答页按需开启）</option>
                   </select>
                 </div>
                 <div>
-                  <label class="block text-slate-600 font-medium mb-1">搜索引擎后端 (provider)</label>
+                  <label class="block text-slate-600 font-medium mb-1">搜索引擎</label>
                   <select x-model="configForm.web_search.provider" @change="configDirty=true" class="field-input">
-                    <option value="searxng">SearXNG（默认 · 免 API Key · 本地自建元搜索容器）</option>
-                    <option value="duckduckgo">DuckDuckGo（免 API Key · 直连公网）</option>
-                    <option value="bocha">Bocha 博查 AI 搜索（国内云 API · 需 Key · 中文优选）</option>
-                    <option value="tavily">Tavily（海外 AI 搜索云 API · 需 Key · 原生白名单）</option>
-                    <option value="serper">Serper（Google 搜索云 API · 需 Key）</option>
+                    <option value="searxng">SearXNG（默认 · 免 Key · 自建聚合搜索）</option>
+                    <option value="duckduckgo">DuckDuckGo（免 Key · 直连公网）</option>
+                    <option value="bocha">Bocha 博查 AI 搜索（国内云服务 · 需 Key · 中文优选）</option>
+                    <option value="tavily">Tavily（海外 AI 搜索 · 需 Key · 原生白名单）</option>
+                    <option value="serper">Serper（Google 搜索 · 需 Key）</option>
                   </select>
                 </div>
                 <div>
@@ -874,9 +875,9 @@
                   </div>
                 </div>
                 <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 items-center">
-                  <label class="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                  <label class="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700" title="开启后自动提取目标网页完整正文而非仅看短摘要，提升回答详实度">
                     <input type="checkbox" x-model="configForm.web_search.fetch_page_snippet" @change="configDirty=true" class="rounded text-emerald-600" />
-                    <span>抓取目标网页正文（1 跳清洗）</span>
+                    <span>自动读取网页正文</span>
                   </label>
                   <div>
                     <label class="block text-slate-500 text-[11px] mb-1">单页抓取超时 (秒)</label>
@@ -925,7 +926,7 @@
 
             <!-- Section 4: 智能体提示词 -->
             <div x-show="configSection === 'prompts'" class="space-y-4">
-              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">智能体系统提示词（实时热生效）</h3>
+              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">智能体系统提示词</h3>
               <div>
                 <label class="block text-slate-600 font-medium mb-1">角色定位 (role_instruction)</label>
                 <textarea rows="3" x-model="configForm.prompts.role_instruction" @input="configDirty=true" class="field-input"></textarea>
@@ -946,7 +947,7 @@
 
             <!-- Section 5: 安全护栏与意图 -->
             <div x-show="configSection === 'guardrails'" class="space-y-4">
-              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">安全护栏与寒暄意图（保存前自动校验正则语法）</h3>
+              <h3 class="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">安全护栏与意图识别</h3>
               <div class="space-y-2">
                 <div class="flex items-center justify-between">
                   <span class="font-bold text-slate-700">高危红线规则（命中立即置顶警示）</span>
@@ -1041,8 +1042,8 @@
             <!-- Section 7: 知识分类与分词 -->
             <div x-show="configSection === 'taxonomy'" class="space-y-4">
               <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-                <h3 class="text-sm font-bold text-slate-900">知识分类、分块参数与 jieba 行业词典</h3>
-                <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px]">分类/分块对新入库生效 · 词典实时热重载</span>
+                <h3 class="text-sm font-bold text-slate-900">知识分类、切分与专业词库</h3>
+                <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px]">分类与切分对新文档生效 · 词库保存即生效</span>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
@@ -1084,8 +1085,8 @@
               <div class="space-y-3 pt-3 border-t border-slate-100">
                 <div class="flex items-center justify-between">
                   <div>
-                    <span class="font-bold text-slate-700">自定义元数据标签器（多维可多选 · 联动用户档案过滤）</span>
-                    <p class="text-[11px] text-slate-400 mt-0.5">入库时按正则自动给切片打上自定义元数据字段（如育儿场景的 <code class="font-mono">age_stage</code> 月龄），并自动建 Qdrant 索引。</p>
+                    <span class="font-bold text-slate-700">自定义内容标签</span>
+                    <p class="text-[11px] text-slate-400 mt-0.5">入库时自动识别适用阶段、版本等标签（如育儿月龄），配合用户档案精准筛选相关内容。</p>
                   </div>
                   <button @click="addCustomTagger()"
                           class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium shrink-0">+ 添加标签字段</button>
@@ -1099,11 +1100,11 @@
                   <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2.5">
                     <div class="grid grid-cols-12 gap-2 items-center">
                       <div class="col-span-5">
-                        <label class="block text-[11px] text-slate-500 mb-0.5">元数据字段名 (field)</label>
+                        <label class="block text-[11px] text-slate-500 mb-0.5">标签字段名</label>
                         <input type="text" x-model="tagger.field" @input="syncCustomTaggersFromUi()" placeholder="如 age_stage" class="field-input font-mono" />
                       </div>
                       <div class="col-span-5">
-                        <label class="block text-[11px] text-slate-500 mb-0.5">未命中默认值 (default_value)</label>
+                        <label class="block text-[11px] text-slate-500 mb-0.5">默认标签值</label>
                         <input type="text" x-model="tagger.default_value" @input="syncCustomTaggersFromUi()" placeholder="如 通用" class="field-input" />
                       </div>
                       <div class="col-span-2 flex items-end justify-end gap-1.5 pt-4">
@@ -1132,7 +1133,8 @@
               </div>
 
               <div>
-                <label class="block text-slate-700 font-bold mb-1">行业补充分词词典（jieba，每行格式：词条 词频 词性，保存即热重载）</label>
+                <label class="block text-slate-700 font-bold mb-1">行业专业词库</label>
+                <p class="text-[11px] text-slate-400 mb-1.5">补充本领域专有名词，提升关键词检索准确度（每行格式：词条 词频 词性，如：对乙酰氨基酚 1000 n）。</p>
                 <textarea rows="5" x-model="configJiebaText" @input="configDirty=true" placeholder="对乙酰氨基酚 1000 n&#10;布洛芬 1000 n" class="field-input font-mono"></textarea>
               </div>
             </div>
@@ -1356,7 +1358,7 @@
           reader.onload = () => {
             this.configForm.system.icon_base64 = String(reader.result || '');
             this.configDirty = true;
-            this.showToast('图标已载入，点击「保存并热生效」存入数据库');
+            this.showToast('图标已载入，点击保存后立即同步生效');
           };
           reader.readAsDataURL(file);
           e.target.value = '';

@@ -556,7 +556,7 @@
                       @click="webSearchEnabled = !webSearchEnabled"
                       :class="webSearchEnabled ? 'bg-emerald-50 text-emerald-700 border-emerald-300 font-medium' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'"
                       class="px-2.5 py-1 rounded-full border flex items-center gap-1.5 transition"
-                      :title="'当前模式: ' + (uiConfig.web_search.trigger_mode || 'parallel')">
+                      :title="'当前联网模式：' + ({ parallel: '并行补充', fallback: '未命中时兜底', manual: '手动控制' }[uiConfig.web_search.trigger_mode] || '并行补充')">
                 <span>🌐</span>
                 <span x-text="webSearchEnabled ? (uiConfig.web_search.trigger_mode === 'fallback' ? '联网兜底: 开' : '双源联网: 开') : '联网补充: 关'"></span>
               </button>
