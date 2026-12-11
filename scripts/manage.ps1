@@ -618,7 +618,7 @@ function Invoke-EnvCheckAndDeploy {
         try {
             & $PyInfo.Exe -c "import modelscope" 2>$null
             $hasMs = ($LASTEXITCODE -eq 0)
-            if (-not $hasMs -and (Confirm-Action "尚未安装 modelscope 包（用于国内高速下载 Embedding/Reranker 模型），确认安装？")) {
+            if (-not $hasMs -and (Confirm-Action "是否安装 modelscope 包以提前从魔搭下载模型？（可选；选 N 不安装，容器启动时会自动通过国内镜像 hf-mirror.com 下载）" -DefaultYes $false)) {
                 & $PyInfo.Exe -m pip install -U modelscope 2>&1 | ForEach-Object { Add-Content -Path $LogFile -Value $_.ToString() -Encoding UTF8 }
                 $hasMs = ($LASTEXITCODE -eq 0)
             }
