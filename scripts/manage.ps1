@@ -49,17 +49,27 @@ function Write-Log {
         [string]$Level = "INFO"
     )
     $now = Get-Date -Format "HH:mm:ss"
-    $line = "[$now] [$Level] $Message"
+    $padLevel = $Level.PadRight(5)
+    $line = "[$now] [$padLevel] $Message"
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
 
-    $color = switch ($Level) {
+    $levelColor = switch ($Level) {
         "OK"    { "Green" }
         "WARN"  { "Yellow" }
         "ERROR" { "Red" }
         "STEP"  { "Cyan" }
-        default { "White" }
+        default { "DarkCyan" }
     }
-    Write-Host $line -ForegroundColor $color
+    $msgColor = switch ($Level) {
+        "WARN"  { "Yellow" }
+        "ERROR" { "Red" }
+        "STEP"  { "Cyan" }
+        "OK"    { "White" }
+        default { "Gray" }
+    }
+    Write-Host "[$now] " -NoNewline -ForegroundColor DarkGray
+    Write-Host "[$padLevel] " -NoNewline -ForegroundColor $levelColor
+    Write-Host $Message -ForegroundColor $msgColor
 }
 
 function Confirm-Action {
