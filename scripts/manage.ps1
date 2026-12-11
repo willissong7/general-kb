@@ -649,11 +649,8 @@ function Invoke-EnvCheckAndDeploy {
             $ErrorActionPreference = "Continue"
             $dlExit = 1
             try {
-                & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm 2>&1 | ForEach-Object {
-                    $t = $_.ToString()
-                    Write-Host $t
-                    Add-Content -Path $LogFile -Value $t -Encoding UTF8
-                }
+                # 直接连接控制台以支持单行横向进度条动态刷新，同时把汇总写入日志
+                & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm --log-file $LogFile
                 $dlExit = $LASTEXITCODE
             } finally {
                 $ErrorActionPreference = $prevEap
