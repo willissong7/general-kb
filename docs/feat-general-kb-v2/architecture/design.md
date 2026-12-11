@@ -1,7 +1,7 @@
 # 通用本地知识库与智能体系统（v2.0）领域解耦与配置架构设计
 
 > **分支版本**：`feat/general-kb-v2`（结合 `feat-admin-hot-config` 已演进至 Web 热配置中心与双源检索；热配置协议与 1 跳网页正文抓取详见 [feat-admin-hot-config/architecture/design.md](../../feat-admin-hot-config/architecture/design.md)）  
-> **设计原则**：通用底座下沉、领域个性上移；**单实例专注单领域**（多领域通过部署多套独立实例实现，不在单实例内强耦合多领域路由）；**彻底去除静态 YAML 业务配置**，动态业务配置统一收口至 `/admin` 与 `app_config.db`（首次安装由 `scripts/common/init_config.py` 从内置预设初始化），并以 **Qdrant 自身 `payload_schema` 为自定义字段唯一事实来源（SSOT）**。
+> **设计原则**：通用底座下沉、领域个性上移；**单实例专注单领域**（多领域通过部署多套独立实例实现，不在单实例内强耦合多领域路由）；**彻底去除静态 YAML 业务配置**，动态业务配置统一收口至 `/admin` 与 `app_config.db`（首次安装由 `scripts/init_db.py` 与容器启动自动执行 `sql/ddl/` + `sql/dml/` 幂等初始化），并以 **Qdrant 自身 `payload_schema` 为自定义字段唯一事实来源（SSOT）**。
 
 ---
 
@@ -17,7 +17,9 @@
 - **多领域扩展方式**：如需同时运营“育儿”与“研发文档”两个知识库，分别部署两套独立实例（独立端口、独立 `data/` 卷），共用同一套 `local-llm-service` 与 `local-searxng-service`。
 - **根目录职责边界**：
   ```text
-  scripts/common/init_config.py  # 首次安装配置初始化脚本（从内置场景预设写入 app_config.db）
+  start.bat                      # Windows 唯一双击运维入口（彩色导航菜单）
+  sql/                           # 独立 SQLite DDL 建表脚本与 DML 种子数据（ddl/ + dml/）
+  scripts/                       # 运维内部脚本（manage.ps1 / init_db.py / download_models.py）
   plugins/                       # [二期预留] 可执行 SPI 插件（按宿主模块分目录，热插拔）
   └── kb_ingest/
       └── extractors/            # 继承 BaseMetadataExtractor 的 *.py 实现类
@@ -53,7 +55,7 @@
 | **静态基础设施层** | `.env` | Qdrant / Infinity 地址、Embedding & Reranker 模型路径与维度、容器端口、`QDRANT_API_KEY` | 启动期读取（修改需重启容器） |
 | **动态业务与运行层** | `data/server/app_config.db`（`UnifiedDynamicConfig`） | 品牌与 Base64 Icon、公用 LLM 地址/模型、网络数据源（默认 SearXNG + 1 跳正文抓取 + 域名白名单）、检索与分块参数、文档分类与 `custom_taggers`、`jieba` 词典、提示词、安全护栏、个人档案表单、`/chat` 快捷卡片 | **`/admin` 保存即热生效**（`kb-server` 热刷新并 `POST /internal/reload-config` 推送至 `kb-agent`；支持 3 套场景预设、20 版历史回滚、JSON 导入导出） |
 
-> 首次安装可执行 `python scripts/common/init_config.py --preset general|parenting|tech_docs` 初始化 `app_config.db`（不手动执行时，`kb-server` 首次启动也会按 `.env` 中的 `INIT_PRESET` 自动初始化）；字段细则参见 [feat-admin-hot-config/architecture/design.md](../../feat-admin-hot-config/architecture/design.md)。
+> 首次安装可执行 `python scripts/init_db.py --preset general|parenting|tech_docs` 执行 `sql/ddl/` 与 `sql/dml/` 初始化全部 SQLite 数据库（不手动执行时，`kb-server` / `kb-agent` 首次启动也会自动读取 `sql/` 幂等初始化）；字段细则参见 [feat-admin-hot-config/architecture/design.md](../../feat-admin-hot-config/architecture/design.md)。
 
 ### 跨行业零代码适配矩阵（同一套代码底座）
 
@@ -180,4 +182,4 @@ flowchart TD
 - 存量 Qdrant 向量库（`parenting_kb_v1`）、`auth.db`、`agent_chat.db` 零损失兼容；
 - 既有 `age_stage`、`category` Payload 字段由 Qdrant `payload_schema` 自动感知，无需重刷；
 - 旧 `baby_profiles` 表在启动时自动幂等迁移为通用 `user_profiles(user_id, data_json, updated_at)`；
-- 首次安装可通过 `python scripts/common/init_config.py --preset parenting` 初始化育儿预设至 `app_config.db`。
+- 首次安装可通过 `python scripts/init_db.py --preset parenting`（或在 `start.bat` 首次部署向导中选择 `parenting`）初始化育儿预设至 `app_config.db`。

@@ -28,33 +28,52 @@
 
 ---
 
-## 2. 一键部署（按平台选择）
+## 2. 一键部署与配置初始化
 
-### 2.1 Windows 平台（WSL2 + Docker Engine）
+### 2.1 Windows 平台（唯一入口 `start.bat`，自动兼容 Docker Desktop / WSL2 与 GPU / CPU）
 
-![[scripts/windows/deploy_windows.md]]
+直接双击项目根目录 **`start.bat`** 打开彩色交互式中文运维菜单，或通过命令行直达：
 
-### 2.2 Linux 平台
+```powershell
+start.bat deploy     # 首次一键部署（环境预检 -> 缺失依赖确认安装 -> .env 向导 -> SQL 初始化 -> 并行下载模型 -> 构建启动 -> 三服务健康与 LLM 探测）
+start.bat start      # 启动服务（无 NVIDIA 独显时自动叠加 docker-compose.cpu.yml）
+start.bat stop       # 安全停止（data/ 数据完整保留）
+start.bat restart    # 重启服务
+start.bat rebuild    # 拉取新代码后重新构建镜像并重启
+start.bat status     # 查看容器状态、Infinity/Server/Agent 健康接口与外部 LLM 连通性
+start.bat check      # 仅只读环境预检
+start.bat auth-mode  # 一键切换认证模式（local 独立登录 / gateway 统一网关）
+start.bat lan        # 一键放行局域网防火墙（自动弹 UAC）
+```
 
-![[scripts/linux/deploy_linux.md]]
+> 4 核心容器均已配置低占用资源限制（CPU 预留统一 `0.1c`，内存总预留 `896M` / 总上限 `6G`：`qdrant 1G`、`infinity-models 3.5G`、`kb-server 1G`、`kb-agent 512M`），确保日常办公电脑流畅运行。
 
-### 2.3 配置管理：Web 热配置（`app_config.db`）与首次初始化脚本
+### 2.2 Linux / macOS 手动部署
+
+```bash
+cp .env.example .env                      # 按需调整 AUTH_MODE / LLM_BASE_URL / INIT_PRESET
+python3 scripts/init_db.py --preset general
+python3 scripts/download_models.py --skip-llm
+docker compose up -d --build              # 无独显时追加: -f docker-compose.yml -f docker-compose.cpu.yml
+```
+
+### 2.3 配置管理：Web 热配置（`app_config.db`）与独立 SQL 初始化
 
 - **动态业务配置（免改文件、免重启）**：全部业务参数持久化在 **`data/server/app_config.db`**，在 **`http://localhost:8088/admin` → 系统热配置** 中可视化修改，**实时热生效、支持 20 版一键回滚**。
-- **首次安装初始化**：可运行初始化脚本按场景预设写入 `app_config.db`（幂等，已存在配置不会覆盖；若不手动执行，`kb-server` 首次启动也会按 `.env` 中的 `INIT_PRESET` 自动初始化）：
+- **独立 DDL / DML 初始化**：建表脚本位于 `sql/ddl/`，初始账号与 3 套预设种子数据位于 `sql/dml/`，执行以下命令即可零依赖幂等初始化全部 SQLite 库（不手动执行时，容器首次启动也会自动读取 `sql/` 初始化）：
   ```bash
-  python scripts/common/init_config.py --preset general   # 可选: general | parenting | tech_docs
+  python scripts/init_db.py --preset general   # 可选: general | parenting | tech_docs
   ```
-- **静态基础设施配置（`.env`）**：仅 Qdrant/Infinity 地址、Embedding/Reranker 模型路径与维度、容器端口、`INIT_PRESET` 等底层参数保留在 `.env` 中（修改后需重启对应容器）。
+- **静态基础设施配置（`.env`）**：仅 Qdrant/Infinity 地址、Embedding/Reranker 模型路径与维度、认证模式（`AUTH_MODE`）、`INIT_PRESET` 等底层参数保留在 `.env` 中（修改后需重启对应容器）。
 
 ---
 
-## 3. 离线模型下载与目录结构
+## 3. 离线模型并行下载与目录结构
 
-一键脚本会自动调用 `scripts/common/download_models.py` 从国内 **ModelScope** 高速拉取全部 3 个模型（幂等设计，已存在自动跳过）：
+一键脚本会自动调用零依赖下载器 `scripts/download_models.py --skip-llm`，通过阿里魔搭（ModelScope）HTTP API **4 线程并行拉取** Embedding 与 Reranker 权重（每模型独立实时进度条，断线重跑自动跳过已下完文件；无需安装 `modelscope` pip 包）：
 
 ```bash
-python scripts/common/download_models.py
+python scripts/download_models.py --skip-llm
 ```
 
 下载完成后 `data/models/` 目录结构如下：
@@ -63,26 +82,17 @@ python scripts/common/download_models.py
 data/models/
 ├── embedding/
 │   └── Qwen/
-│       └── Qwen3-Embedding-0.6B/    # 向量化模型
-├── reranking/
-│   └── BAAI/
-│       └── bge-reranker-v2-m3/      # 重排模型
-└── llm/
-    └── Qwen/
-        └── Qwen3-8B-Q4_K_M.gguf     # 本地量化推理大模型 (~5.03 GB)
+│       └── Qwen3-Embedding-0.6B/    # 向量化模型 (~1.15 GB)
+└── reranking/
+    └── BAAI/
+        └── bge-reranker-v2-m3/      # 重排模型 (~2.19 GB)
 ```
 
 ---
 
-## 4. 打包干净源码分发包
+## 4. 跨机迁移与源码分发
 
-如需将项目拷贝到另一台机器部署，可运行打包脚本生成不含 `.venv`、模型大文件、向量库和个人聊天数据库的轻量 `.zip` 包：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\windows\package_release.ps1
-```
-
-产物输出至 `dist/parenting-kb-release-<日期>.zip`。在新机器解压后直接运行 `scripts\windows\deploy.bat` 或 `./scripts/linux/deploy.sh` 即可完整拉起。
+直接通过 `git clone` 克隆仓库，或打包项目源码（排除 `.env`、`data/`、`logs/`、`.venv/`）至新机器后，双击根目录 **`start.bat`** 选择 `[1] 首次一键部署` 即可完整拉起。
 
 ---
 
@@ -133,9 +143,9 @@ docker compose logs -f llm-server
 - **WSL2 Mirrored（镜像网络）模式**：Windows 的 **Hyper-V 防火墙**默认丢弃所有发往 WSL2 的非回环入站流量（`DefaultInboundAction=Block`）；
 - **WSL2 NAT 模式 / Docker Desktop**：Windows 防火墙默认拦截外部入站，且 NAT 模式需配置 `netsh portproxy`。
 
-**解决**：直接双击或运行一键局域网放行脚本（会自动弹窗申请管理员权限，放行 Windows 防火墙 + Hyper-V 防火墙，并在 NAT 模式下自动补配转发）：
+**解决**：运行 `start.bat lan`（或双击 `start.bat` 在菜单选择 `[9] 开启局域网访问`），脚本会自动弹窗申请管理员权限，放行 Windows 防火墙 + Hyper-V 防火墙，并在 NAT 模式下自动补配转发：
 ```powershell
-scripts\windows\enable_lan_access.bat
+start.bat lan
 ```
 放行后，同局域网设备访问 `http://<本机局域网IP>:8090/` 与 `http://<本机局域网IP>:8088/admin` 即可使用。
 

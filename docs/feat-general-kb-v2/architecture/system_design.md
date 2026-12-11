@@ -40,15 +40,21 @@
 ### 2.2 源码与配置目录职责边界
 
 ```text
-scripts/common/
-└── init_config.py       # 首次安装初始化脚本（从内置场景预设幂等初始化 data/server/app_config.db）
+start.bat                # Windows 唯一双击运维入口（彩色导航菜单，调度 scripts/manage.ps1）
+sql/                     # 独立 SQLite DDL (ddl/*.sql) 与幂等种子 DML (dml/*.sql)
+scripts/
+├── manage.ps1           # Windows 运维控制台内核（部署/启停/重建/预检/认证切换/局域网放行）
+├── init_db.py           # 零第三方依赖 SQL 执行器（执行 sql/ddl 与 sql/dml）
+└── download_models.py   # 零第三方依赖阿里魔搭并行模型下载器（4 线程 + 独立进度条）
 
 src/
-├── kb_common/           # UnifiedDynamicConfig、ConfigStore (app_config.db)、config_presets、web_search (5 引擎 + 1 跳正文抓取)、Sparse 热重载、Qdrant 别名与自省
+├── kb_common/           # 跨包共享层：UnifiedDynamicConfig、gateway_auth、sql_loader、web_search、Sparse、Qdrant 别名与自省、SPI 接口
 ├── kb_ingest/           # 文档解析（PDF/EPUB/DOCX/MD）、表格保护、父子切片与动态打标、入库引擎与 CLI
 ├── kb_server/
-│   ├── auth/            # 独立认证子包（仓储/密码/Router/鉴权依赖，零反向依赖检索与 Qdrant 代码）
-│   ├── config_router.py # ServerConfigRuntime、/api/config/runtime、/api/admin/config/* 热配置与连通性/搜索测试接口
+│   ├── auth/            # 独立认证子包（仓储/密码/Router/鉴权依赖，独占 auth.db）
+│   ├── config_store.py  # 热配置持久化（独占 app_config.db）与 config_presets.py（3 套场景预设）
+│   ├── config_router.py # ServerConfigRuntime、/api/config/runtime、/api/admin/config/* 热配置与连通性测试接口
+│   ├── tasks.py         # 异步入库任务管理器与 telemetry.py（60s CPU/RAM/GPU 监控采样器）
 │   └── ...              # 混合检索（filters 白名单容错）、Infinity 客户端、FastMCP、浅色 /admin 控制台
 └── kb_agent/            # RemoteConfigManager、7 节点双源 LangGraph 状态机、声明式护栏、通用 user_profiles 仓储、/chat 问答台
 ```

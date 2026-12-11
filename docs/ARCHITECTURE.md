@@ -10,10 +10,12 @@
 | :--- | :--- |
 | `src/` | 全部 Python 业务源码，按 4 个限界域拆分为 `kb_common` / `kb_ingest` / `kb_server`（含独立认证子包 `auth/`） / `kb_agent` |
 | `tests/` | 全部 `pytest` 单元测试与集成测试（`pyproject.toml` 锁定 `testpaths = ["tests"]`） |
-| `scripts/` | 跨平台运维、部署、首次配置初始化（`init_config.py`）、模型下载与打包脚本，按 `common/`、`windows/`、`linux/` 分组 |
-| `docs/` | 按版本/分支隔离的文档中心（如 `parenting-kb-v1/`、`feat-general-kb-v2/`），每个版本目录内部统一分为 `product/`、`architecture/`、`guides/` |
+| `start.bat` | Windows 唯一双击运维入口（彩色中文导航菜单，统一调度部署/启停/重建/预检/认证切换/局域网放行） |
+| `sql/` | 独立 SQLite 建表脚本（`sql/ddl/*.sql`）与幂等种子数据（`sql/dml/*.sql`），容器镜像与宿主机共享 |
+| `scripts/` | 部署与运维内部脚本：`manage.ps1`（运维内核）、`init_db.py`（零依赖 SQL 执行器）、`download_models.py`（零依赖并行模型下载器） |
+| `docs/` | 按版本/特性隔离的文档中心（如 `parenting-kb-v1/`、`feat-general-kb-v2/`、`feat-admin-hot-config/`、`feat-gateway-auth/`），每个目录内部统一分为 `product/`、`architecture/`、`guides/` |
 | `data/` | 本地运行时持久化数据与资产（除 `.gitkeep` 外均被 `.gitignore` 排除） |
-| `dist/` | `package_release.ps1` 生成的干净源码分发压缩包产物目录（不入 Git） |
+| `logs/` | `start.bat` 运行日志落盘目录（不入 Git） |
 | `.gemini/` | Gemini / AGY 会话上下文目录，存放 `MEMORY.md` 与 `CURRENT-STATE.md` |
 
 ---
@@ -22,12 +24,13 @@
 
 | 文件类型 | 唯一合法存放位置 | 说明 |
 | :--- | :--- | :--- |
-| 公共配置、模型定义、Qdrant 管理、稀疏编码、任务/遥测 | `src/kb_common/` | 被其他三个包共同依赖，严禁反向引用 `kb_server` / `kb_agent` |
+| 跨包共享契约、配置 Schema、网关鉴权、SQL 加载、Qdrant 管理、稀疏编码、联网检索 | `src/kb_common/` | 仅存放被多个包共同依赖的基础组件，严禁反向引用 `kb_server` / `kb_agent` |
 | 文档解析、父子切片、入库引擎与 CLI | `src/kb_ingest/` | 离线 ETL 逻辑，被 `kb-server` 后台任务与 CLI 复用 |
-| 混合检索、FastMCP、独立认证子包 (`auth/`)、`/admin` 后端 | `src/kb_server/` | 静态页放 `src/kb_server/static/admin.html`；`auth/` 严禁反向引用检索/Qdrant 代码 |
+| 混合检索、FastMCP、独立认证子包 (`auth/`)、热配置仓储 (`config_store.py`/`config_presets.py`)、任务/遥测 (`tasks.py`/`telemetry.py`)、`/admin` 后端 | `src/kb_server/` | 静态页放 `src/kb_server/static/admin.html`；`auth/` 严禁反向引用检索/Qdrant 代码 |
 | 7 节点 LangGraph 状态机、安全护栏、会话仓储、`/chat` 后端 | `src/kb_agent/` | 静态页放 `src/kb_agent/static/chat.html` |
 | 单元测试 | `tests/test_<module>.py` | 禁止散落至 `src/` 或根目录 |
-| 跨平台脚本 / Windows 脚本 / Linux 脚本 | `scripts/common/`、`scripts/windows/`、`scripts/linux/` | 平台专属部署说明（`deploy_windows.md` / `deploy_linux.md`）就近置于对应平台目录 |
+| 数据库 DDL / DML 脚本 | `sql/ddl/`、`sql/dml/` | 容器启动与 `scripts/init_db.py` 共享的单一事实来源 |
+| 运维与部署脚本 | 根目录 `start.bat` + `scripts/` | 用户唯一入口在根目录 `start.bat`，内部脚本统一拍平置于 `scripts/` |
 | 产品需求、UI 规范 | `docs/<version>/product/` | `requirements.md`、`ui_design.md` |
 | 系统架构设计及架构图资产 | `docs/<version>/architecture/` 与 `images/` | `system_design.md`、`design.md`、`tasks.md` 及全景架构图 SVG |
 | 部署与使用指南 | `docs/<version>/guides/` | `deployment.md`、`user_guide.md` |
@@ -39,7 +42,7 @@
 
 ## 三、命名约定
 
-- **Python 包与模块**：`snake_case`（如 `auth_storage.py`、`qdrant_admin.py`）
+- **Python 包与模块**：`snake_case`（如 `config_store.py`、`qdrant_admin.py`）
 - **测试文件**：`test_<domain>.py`（如 `test_agent.py`、`test_retrieval.py`）
 - **文档文件**：小写 `snake_case.md`（规范文件 `README.md`、`AGENTS.md`、`ARCHITECTURE.md` 除外）
 - **脚本文件**：小写 `snake_case.{py,ps1,bat,sh}`

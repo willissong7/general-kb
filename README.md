@@ -21,22 +21,47 @@
 
 ---
 
-## 一键部署与日常运维（Windows 统一入口）
+## 快速开始与一键运维（Windows 统一入口）
 
-双击项目根目录唯一的 **`start.bat`** 即可打开交互式中文导航菜单，所有安装、数据库 SQL 初始化与运维操作统一收敛在一个入口内（自动兼容 Docker Desktop / WSL2 及 GPU / CPU 模式）：
+项目根目录提供**唯一双击入口 [`start.bat`](./start.bat)**，内置彩色交互式中文控制台，自动兼容 **Docker Desktop** 与 **WSL2 Linux Docker Engine**，并自动适配 **NVIDIA GPU / 无独显 CPU 模式**（`docker-compose.cpu.yml`）。
 
-| 菜单 / 命令行直达 | 说明 |
+### 方式一：双击交互式菜单（推荐）
+直接双击项目根目录的 **`start.bat`**，按数字键执行对应操作：
+
+```text
+  [1] 首次一键部署（环境检查 / 配置向导 / 数据库初始化 / 模型 / 启动）
+  [2] 启动服务（自动适配 GPU / CPU 模式）
+  [3] 停止服务（安全停止，保留全部数据）
+  [4] 重启服务（不重新构建镜像）
+  [5] 重新构建并重启（拉取新代码后使用）
+  ----------------------------------------------------------
+  [6] 查看服务状态、健康检查与外部 LLM 连通性
+  [7] 仅环境预检（只读检查，不动配置与容器）
+  [8] 切换认证模式（local 独立登录 / gateway 统一网关）
+  [9] 开启局域网访问（自动提权放行 8088 / 8090 防火墙）
+  [0] 退出
+```
+
+**首次部署 (`[1]`) 自动引导流程**：
+1. **环境检查与按需安装**：依次检测 Windows 版本、磁盘空间、Docker（缺失时二选一引导安装 Docker Desktop 或 WSL2 Linux Docker，安装前均需手动确认）、NVIDIA GPU、Python 3.10+ 及端口占用。
+2. **交互式配置 `.env`**：选择认证模式（`local` 独立登录 / `gateway` 外部网关统一认证，选 `gateway` 时可自动生成 48 位防伪共享密钥）、初始业务预设（`general` / `parenting` / `tech_docs`）及外部 LLM API 地址与模型名。
+3. **数据库 SQL 幂等初始化**：自动执行 `scripts/init_db.py` 加载独立建表与种子脚本（`sql/ddl/*.sql` + `sql/dml/*.sql`）。
+4. **模型并行直连下载**：零第三方依赖通过 `scripts/download_models.py` 从阿里魔搭（ModelScope）4 线程并行下载 Embedding 与 Reranker 权重（每模型独立实时进度条，失败支持断点重试与硬拦截）。
+5. **构建启动与全链路健康检查**：启动 4 核心容器（已内置资源限制：总预留 `896M` / 总上限 `6G`），自动轮询 `Infinity (:7997)`、`KB-Server (:8088)`、`KB-Agent (:8090)` 及外部 LLM 连通性，全部通过后打印访问地址与日志路径（`logs/manage-*.log`）。
+
+### 方式二：命令行快捷直达
+
+| 命令 | 说明 |
 | :--- | :--- |
-| `start.bat` | 打开交互式导航菜单（推荐直接双击） |
-| `start.bat deploy` | 首次一键部署（环境检查、认证模式与预设引导、执行 `sql/` 初始化、离线模型、启动与健康/LLM 连通性探测） |
-| `start.bat start` / `stop` / `restart` | 日常启动 / 安全停止 / 重启全部容器（自动适配 GPU / CPU） |
+| `start.bat deploy` | 首次一键部署（支持追加 `-AutoApprove` / `-SkipModels` / `-CpuOnly`） |
+| `start.bat start` / `stop` / `restart` | 日常启动 / 安全停止 / 重启全部容器 |
 | `start.bat rebuild` | 重新构建镜像并重启（拉取新代码后使用） |
-| `start.bat status` | 查看容器状态、健康接口、当前认证模式与外部 LLM 连通性 |
+| `start.bat status` | 查看容器状态、三服务健康接口、当前认证模式与外部 LLM 连通性 |
 | `start.bat check` | 仅环境预检（只读，不改动配置与容器） |
-| `start.bat auth-mode` | 一键切换认证模式（`local` 独立登录 / `gateway` 统一网关，自动生成防伪密钥并重建生效） |
-| `start.bat lan` | 开启局域网访问（自动提权放行 8088 / 8090 防火墙） |
+| `start.bat auth-mode` | 一键切换认证模式（`local` / `gateway`，自动重建 `kb-server` / `kb-agent` 生效） |
+| `start.bat lan` | 开启局域网访问（自动弹出 UAC 放行 Windows 与 WSL2 Hyper-V 防火墙） |
 
-> 数据库建表脚本与初始种子数据统一存放在 `sql/ddl/` 与 `sql/dml/`，由 `scripts/init_db.py` 及容器启动流程自动幂等执行。
+> 数据库建表 DDL 与初始种子 DML 统一存放在 `sql/ddl/` 与 `sql/dml/`，由 `scripts/init_db.py` 及容器启动流程自动幂等执行。
 
 ---
 
@@ -51,7 +76,7 @@
 | 公用 LLM 服务 *(独立部署)* | `http://localhost:8081/v1` | `local-llm-service` OpenAI 兼容接口 |
 | 公用 SearXNG *(独立部署)* | `http://localhost:8082/` | `local-searxng-service` 元搜索引擎 |
 
-> 同局域网手机或其他电脑只需将 `localhost` 替换为宿主机局域网 IP（Windows 下先运行 `scripts\windows\enable_lan_access.bat` 放行防火墙）。
+> 同局域网手机或其他电脑只需将 `localhost` 替换为宿主机局域网 IP（Windows 下先运行 `start.bat lan` 或在菜单选 `[9]` 放行防火墙）。
 
 ---
 
