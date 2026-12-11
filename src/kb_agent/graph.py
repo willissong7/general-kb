@@ -679,6 +679,25 @@ async def stream_agent_events(
                             "detail": f"检索词：{rq}",
                         }
 
+                elif kind == "on_chain_end" and evt_name == "mcp_retrieve":
+                    out = event.get("data", {}).get("output") or {}
+                    if isinstance(out, dict):
+                        cits = out.get("citations") or []
+                        local_cnt = sum(1 for c in cits if c.get("source_type", "local") != "web")
+                        web_cnt = sum(1 for c in cits if c.get("source_type") == "web")
+                        detail = (
+                            f"本地召回 {local_cnt} 条 · 网络召回 {web_cnt} 条"
+                            if web_cnt > 0
+                            else f"本地知识库召回 {local_cnt} 条候选"
+                        )
+                        yield {
+                            "type": "step",
+                            "node": "mcp_retrieve",
+                            "status": "done",
+                            "label": "并行检索本地知识库与权威网络" if web_cnt > 0 else "检索本地知识库",
+                            "detail": detail,
+                        }
+
                 elif kind == "on_chain_end" and evt_name == "evidence_grader":
                     out = event.get("data", {}).get("output") or {}
                     if isinstance(out, dict):
@@ -721,6 +740,13 @@ async def stream_agent_events(
                 elif kind == "on_chain_end" and evt_name == "answer_gen":
                     for part_kind, part_text in splitter.flush():
                         yield {"type": part_kind, "content": part_text}
+                    yield {
+                        "type": "step",
+                        "node": "answer_gen",
+                        "status": "done",
+                        "label": "综合证据生成解答",
+                        "detail": "内容生成完成",
+                    }
 
                 elif kind == "on_chain_end" and evt_name == "safety_guard":
                     out = event.get("data", {}).get("output") or {}

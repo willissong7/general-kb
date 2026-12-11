@@ -59,6 +59,16 @@ def _table_to_markdown(rows: list[list[Optional[str]]]) -> str:
     return "\n".join([header, sep, *body])
 
 
+def _clean_toc_title(raw_title: str) -> str:
+    """Normalize OCR-spaced CJK characters and strip trailing page numbers from PDF TOC titles."""
+    t = re.sub(r"\s+", " ", (raw_title or "").strip())
+    # Collapse stray spaces between CJK characters (e.g. "准 备 好 做 妈 妈" -> "准备好做妈妈")
+    t = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", t)
+    # Strip trailing isolated page number(s) like " 117" or " 1 1 7" or " ... 23"
+    t = re.sub(r"[\s\.·…]+(?:\d+\s*)+$", "", t).strip()
+    return t
+
+
 def _parse_pdf(file_path: Path) -> list[ParsedBlock]:
     blocks: list[ParsedBlock] = []
     with fitz.open(file_path) as doc:
@@ -66,7 +76,9 @@ def _parse_pdf(file_path: Path) -> list[ParsedBlock]:
         page_chapters: dict[int, str] = {}
         chapter_stack: list[tuple[int, str]] = []
         for level, title, page_no in toc:
-            clean_title = title.strip()
+            clean_title = _clean_toc_title(title)
+            if not clean_title:
+                continue
             chapter_stack[:] = [(lvl, t) for lvl, t in chapter_stack if lvl < level]
             chapter_stack.append((level, clean_title))
             if page_no >= 1:
