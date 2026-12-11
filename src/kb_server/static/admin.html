@@ -386,9 +386,25 @@
               <div class="text-xs text-slate-500">自动执行目录树提取、表格保护、动态分类与父子分块向量化</div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
-              <input type="text" x-model="uploadSourceName" placeholder="可选：自定义来源名称（留空使用文件名）" class="field-input flex-1 min-w-[180px]" />
-              <button @click="uploadAndIngest()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white">上传并刷入</button>
-              <button @click="scanAndIngest()" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-medium">扫描 raw_docs</button>
+              <input type="text" x-model="uploadSourceName" :disabled="uploading" placeholder="可选：自定义来源名称（留空使用文件名）" class="field-input flex-1 min-w-[180px]" />
+              <button @click="uploadAndIngest()" :disabled="uploading"
+                class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-xs font-semibold text-white inline-flex items-center gap-1.5 transition">
+                <svg x-show="uploading" class="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+                </svg>
+                <span x-text="uploading ? (uploadProgress < 100 ? `上传中 ${uploadProgress}%` : '服务端接收处理中...') : '上传并刷入'"></span>
+              </button>
+              <button @click="scanAndIngest()" :disabled="uploading" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 border border-slate-200 text-slate-700 text-xs font-medium">扫描 raw_docs</button>
+            </div>
+            <div x-show="uploading" x-cloak class="space-y-1">
+              <div class="flex items-center justify-between text-[11px] text-slate-600">
+                <span x-text="uploadProgress < 100 ? `正在上传 ${selectedFileName}...` : '文件已送达，正在提交后台解析入库任务...'"></span>
+                <span class="font-mono font-semibold text-blue-600" x-text="`${uploadProgress}%`"></span>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full bg-blue-600 transition-all duration-150" :style="`width: ${uploadProgress}%`"></div>
+              </div>
             </div>
           </div>
 
@@ -1214,6 +1230,7 @@
     (function setupSubpathApiBase() {
       const cleanPath = location.pathname.replace(/\/$/, '');
       const apiBase = (cleanPath === '' || cleanPath === '/admin') ? '' : cleanPath;
+      window.__kbApiBase = apiBase;
       if (apiBase) {
         const origFetch = window.fetch.bind(window);
         window.fetch = (input, init) => {
@@ -1238,6 +1255,8 @@
 
         isDragging: false,
         selectedFileName: '',
+        uploading: false,
+        uploadProgress: 0,
         uiConfig: {
           config_version: 1,
           system: { id: 'general', name: '本地智能知识库助手', subtitle: '本地权威循证检索与问答' },
@@ -1844,18 +1863,61 @@
           }
         },
         async uploadAndIngest() {
+          if (this.uploading) return;
           const file = this.$refs.fileInput.files[0];
           if (!file) return this.showToast('请先选择或拖拽要上传的文档', 'warn');
           const fd = new FormData();
           fd.append('file', file);
           if (this.uploadSourceName.trim()) fd.append('source_name', this.uploadSourceName.trim());
           fd.append('auto_ingest', 'true');
-          const res = await fetch('/api/v1/admin/upload', { method: 'POST', body: fd });
-          if (!res.ok) return this.showToast('上传失败: ' + await res.text(), 'error');
-          this.$refs.fileInput.value = '';
-          this.selectedFileName = '';
-          this.showToast('文档已上传，后台开始解析入库');
-          await this.fetchTasks();
+
+          this.uploading = true;
+          this.uploadProgress = 0;
+          try {
+            const uploadUrl = (window.__kbApiBase || '') + '/api/v1/admin/upload';
+            const result = await new Promise((resolve, reject) => {
+              const xhr = new XMLHttpRequest();
+              xhr.open('POST', uploadUrl, true);
+              xhr.withCredentials = true;
+              xhr.upload.onprogress = (ev) => {
+                if (ev.lengthComputable && ev.total > 0) {
+                  this.uploadProgress = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+                }
+              };
+              xhr.onload = () => {
+                this.uploadProgress = 100;
+                resolve({ status: xhr.status, text: xhr.responseText || '' });
+              };
+              xhr.onerror = () => reject(new Error('网络连接中断，请检查服务或网关状态'));
+              xhr.send(fd);
+            });
+
+            if (result.status < 200 || result.status >= 300) {
+              let errMsg = `HTTP ${result.status}`;
+              const raw = result.text.trim();
+              if (raw.startsWith('{')) {
+                try { errMsg = JSON.parse(raw).detail || errMsg; } catch {}
+              } else if (result.status === 413) {
+                errMsg = '文件体积超出网关允许上限 (HTTP 413)';
+              } else if (raw.startsWith('<')) {
+                errMsg = `网关或服务端返回异常页面 (HTTP ${result.status})`;
+              } else if (raw) {
+                errMsg = raw.slice(0, 120);
+              }
+              return this.showToast('上传失败: ' + errMsg, 'error');
+            }
+
+            this.$refs.fileInput.value = '';
+            this.selectedFileName = '';
+            this.uploadSourceName = '';
+            this.showToast('文档已上传，后台开始解析入库');
+            await this.fetchTasks();
+          } catch (err) {
+            this.showToast('上传失败: ' + (err?.message || '未知错误'), 'error');
+          } finally {
+            this.uploading = false;
+            this.uploadProgress = 0;
+          }
         },
         async scanAndIngest() {
           await fetch('/api/v1/admin/ingest', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
