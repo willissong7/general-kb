@@ -510,6 +510,81 @@ function Invoke-ResumableDownload {
     return $false
 }
 
+function Ensure-WslVirtualMachineFeatures {
+    param([switch]$CheckOnly)
+    $required = @("VirtualMachinePlatform", "Microsoft-Windows-Subsystem-Linux")
+    $missing = @()
+    try {
+        $features = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='VirtualMachinePlatform' OR Name='Microsoft-Windows-Subsystem-Linux'" -ErrorAction Stop
+        $stateMap = @{}
+        foreach ($f in $features) { $stateMap[$f.Name] = $f.InstallState }
+        foreach ($name in $required) {
+            if (-not $stateMap.ContainsKey($name) -or $stateMap[$name] -ne 1) {
+                $missing += $name
+            }
+        }
+    } catch {
+        # 无法读取 WMI 可选功能状态时不阻断主流程
+        return $true
+    }
+
+    if ($missing.Count -eq 0) {
+        Write-Log "Windows 虚拟化组件已就绪 (VirtualMachinePlatform + WSL)" "OK"
+        return $true
+    }
+
+    Write-Log "检测到 Windows 尚未启用必备虚拟化组件: $($missing -join ', ')（Docker Desktop 与 WSL2 均强依赖此组件）" "WARN"
+    if ($CheckOnly) {
+        return $false
+    }
+
+    if (-not (Confirm-Action "确认自动以管理员权限开启 $($missing -join ' + ')？（开启后需重启一次 Windows 生效）")) {
+        Write-Log "用户取消开启虚拟化组件。未启用 VirtualMachinePlatform 时 Docker Desktop / WSL2 将无法启动。" "WARN"
+        return $false
+    }
+
+    Write-Log "正在开启 Windows 虚拟化组件（请留意 UAC 管理员提权弹窗，约需 10~30 秒）..." "INFO"
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $dismParts = foreach ($m in $missing) { "dism.exe /online /enable-feature /featurename:$m /all /norestart" }
+    $enableCmd = ($dismParts -join " ; ")
+
+    $exitCode = 1
+    try {
+        if ($isAdmin) {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            foreach ($m in $missing) {
+                & dism.exe /online /enable-feature "/featurename:$m" /all /norestart
+                $exitCode = $LASTEXITCODE
+                if ($exitCode -ne 0 -and $exitCode -ne 3010) { break }
+            }
+            $ErrorActionPreference = $prevEap
+        } else {
+            $psCmd = "`$ec=0; " + (($missing | ForEach-Object { "dism.exe /online /enable-feature /featurename:$_ /all /norestart; if (`$LASTEXITCODE -ne 0 -and `$LASTEXITCODE -ne 3010) { `$ec=`$LASTEXITCODE }" }) -join "; ") + "; exit `$ec"
+            $proc = Start-Process -FilePath "powershell.exe" -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $psCmd
+            $exitCode = $proc.ExitCode
+        }
+    } catch {
+        Write-Log "提权开启 Windows 虚拟化组件失败（可能取消了 UAC 弹窗）: $($_.Exception.Message)" "ERROR"
+        Write-Log "也可手动以管理员身份打开 PowerShell 执行: Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform" "INFO"
+        return $false
+    }
+
+    if ($exitCode -eq 0 -or $exitCode -eq 3010) {
+        Write-Log "Windows 虚拟化组件 ($($missing -join ', ')) 已开启！" "OK"
+        Write-Log "必须重启 Windows 电脑才能生效（仅重启 Docker Desktop 无效）。请保存当前工作，重启后再运行 start.bat！" "WARN"
+        if (-not $AutoApprove) {
+            if (Confirm-Action "是否现在立即重启电脑？（选 N 稍后手动重启）" -DefaultYes $false) {
+                Restart-Computer
+            }
+        }
+        return $false
+    }
+
+    Write-Log "开启 Windows 虚拟化组件未成功 (ExitCode=$exitCode)。请确认主板 BIOS 已开启虚拟化 (VT-x/SVM)，或手动在管理员 PowerShell 中执行 Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform。" "ERROR"
+    return $false
+}
+
 function Ensure-DockerRegistryMirrors {
     param(
         [Parameter(Mandatory = $true)][ValidateSet("desktop", "wsl")][string]$Mode,
@@ -694,6 +769,13 @@ function Invoke-EnvCheckAndDeploy {
     # [2/9] Docker 双模式检查
     Write-Log "[2/9] 检查 Docker 运行环境（自动兼容 Docker Desktop 与 WSL2 Linux Docker）..." "STEP"
     $ctx = Resolve-DockerContext
+    if (-not $ctx.Mode -or $CheckOnlyMode) {
+        $vmOk = Ensure-WslVirtualMachineFeatures -CheckOnly:$CheckOnlyMode
+        if (-not $vmOk) {
+            $MissingItems += "Windows 虚拟化组件 (VirtualMachinePlatform / WSL)"
+            if (-not $CheckOnlyMode) { return }
+        }
+    }
     if (-not $ctx.Mode) {
         $installedDd = Find-DockerDesktopExe
         if ($installedDd) {
