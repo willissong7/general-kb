@@ -2,7 +2,7 @@
 """Zero-dependency parallel offline model downloader for General-KB via ModelScope HTTP API.
 
 Uses only Python's standard library (urllib + json + concurrent.futures) — no pip installs!
-Downloads Embedding + Reranker concurrently and renders a single compact horizontal progress bar.
+Downloads Embedding + Reranker concurrently and renders one live horizontal progress bar per model.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
+import os
 from pathlib import Path
 import sys
 import threading
@@ -19,6 +20,23 @@ import urllib.request
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
+def _enable_windows_vt() -> None:
+    """Enable ANSI/VT100 escape sequences on Windows consoles for multi-line in-place progress."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(handle, mode.value | 0x0004)  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    except Exception:
+        pass
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR = PROJECT_ROOT / "data" / "models"
@@ -30,7 +48,7 @@ LLM_FILENAME = "Qwen3-8B-Q4_K_M.gguf"
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (General-KB Model Downloader)"}
 CHUNK_BYTES = 512 * 1024  # 512 KiB
-BAR_WIDTH = 28
+BAR_WIDTH = 22
 MAX_WORKERS = 4
 
 
@@ -52,22 +70,20 @@ def _list_repo_files(repo_id: str) -> list[dict]:
     return [f for f in data.get("Data", {}).get("Files", []) if f.get("Type") == "blob"]
 
 
-def _render_bar(done_bytes: int, total_bytes: int, speed_bps: float, done: bool = False) -> None:
+def _format_bar_line(label: str, done_bytes: int, total_bytes: int, speed_bps: float, is_done: bool) -> str:
     pct = 100 if total_bytes <= 0 else min(100, int(done_bytes * 100 / total_bytes))
     filled = int(BAR_WIDTH * pct / 100)
     bar = "█" * filled + "░" * (BAR_WIDTH - filled)
     dl_mb = done_bytes / 1048576
     tot_mb = total_bytes / 1048576
     speed_mb = speed_bps / 1048576
-    tag = "[ OK ]" if done else "[DOWN]"
-    line = f"\r{tag} 模型并行下载 [{bar}] {pct:3d}%  {dl_mb:6.1f}/{tot_mb:.1f} MB  {speed_mb:5.1f} MB/s   "
-    sys.stdout.write(line)
-    if done:
-        sys.stdout.write("\n")
-    sys.stdout.flush()
+    tag = "[ OK ]" if is_done else "[DOWN]"
+    return f"{tag} {label:<22} [{bar}] {pct:3d}%  {dl_mb:6.1f}/{tot_mb:6.1f} MB  {speed_mb:5.1f} MB/s"
 
 
 def main() -> None:
+    _enable_windows_vt()
+
     parser = argparse.ArgumentParser(description="从阿里魔搭 (ModelScope) 零依赖并行下载 General-KB 本地模型")
     parser.add_argument("--skip-llm", action="store_true", help="跳过 5GB 本地 LLM GGUF 下载")
     parser.add_argument("--log-file", type=Path, default=None, help="可选日志文件路径（仅写入干净汇总行）")
@@ -75,46 +91,85 @@ def main() -> None:
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
-    targets: list[tuple[str, Path, str | None]] = [
-        (EMBEDDING_REPO, MODELS_DIR / "embedding" / EMBEDDING_REPO, None),
-        (RERANKER_REPO, MODELS_DIR / "reranking" / RERANKER_REPO, None),
+    # (label, repo_id, target_dir, only_file)
+    targets: list[tuple[str, str, Path, str | None]] = [
+        ("Embedding (Qwen3-0.6B)", EMBEDDING_REPO, MODELS_DIR / "embedding" / EMBEDDING_REPO, None),
+        ("Reranker  (bge-m3)", RERANKER_REPO, MODELS_DIR / "reranking" / RERANKER_REPO, None),
     ]
     if not args.skip_llm:
-        targets.append((LLM_REPO, MODELS_DIR / "llm" / "Qwen", LLM_FILENAME))
+        targets.append(("LLM-GGUF  (Qwen3-8B)", LLM_REPO, MODELS_DIR / "llm" / "Qwen", LLM_FILENAME))
 
-    # 1. 并行拉取所有目标仓库的文件清单
-    tasks: list[tuple[str, str, Path, int]] = []
-    total_bytes = 0
-    done_bytes = 0
+    # 1. 拉取各模型文件清单并初始化每行状态
+    model_states: list[dict] = []
+    tasks: list[tuple[int, str, str, Path, int]] = []
 
-    for repo_id, target_dir, only_file in targets:
+    for idx, (label, repo_id, target_dir, only_file) in enumerate(targets):
         files = _list_repo_files(repo_id)
         if only_file:
             files = [f for f in files if f["Path"] == only_file]
         if not files:
             raise RuntimeError(f"未在 ModelScope 仓库 {repo_id} 中找到目标文件")
+
+        total_b = 0
+        done_b = 0
+        pending_count = 0
         for f in files:
             rel = f["Path"]
             size = int(f.get("Size") or 0)
             dest = target_dir / rel
-            total_bytes += size
+            total_b += size
             if dest.exists() and size > 0 and dest.stat().st_size == size:
-                done_bytes += size
+                done_b += size
             else:
-                tasks.append((repo_id, rel, dest, size))
+                pending_count += 1
+                tasks.append((idx, repo_id, rel, dest, size))
+
+        model_states.append(
+            {
+                "label": label,
+                "repo_id": repo_id,
+                "target_dir": target_dir,
+                "total": total_b,
+                "done": done_b,
+                "session": 0,
+                "pending": pending_count,
+                "start_ts": time.monotonic(),
+                "end_ts": None,
+            }
+        )
+
+    n_rows = len(model_states)
+    lock = threading.Lock()
+    draw_state = {"printed": False, "last_draw": 0.0}
+
+    def _draw_all(force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and (now - draw_state["last_draw"]) < 0.15:
+            return
+        draw_state["last_draw"] = now
+        buf: list[str] = []
+        if draw_state["printed"]:
+            buf.append(f"\033[{n_rows}A")
+        for st in model_states:
+            is_done = st["pending"] == 0
+            end_t = st["end_ts"] if st["end_ts"] is not None else now
+            elapsed = max(0.001, end_t - st["start_ts"])
+            speed = (st["session"] / elapsed) if st["session"] > 0 else 0.0
+            line = _format_bar_line(st["label"], min(st["done"], st["total"]), st["total"], speed, is_done)
+            buf.append(f"\r{line}\033[K\n")
+        sys.stdout.write("".join(buf))
+        sys.stdout.flush()
+        draw_state["printed"] = True
 
     if not tasks:
-        _render_bar(total_bytes, total_bytes, 0.0, done=True)
-        _append_log(args.log_file, f"[ OK ] 全部本地模型已就绪 ({total_bytes / 1048576:.1f} MB)")
+        _draw_all(force=True)
+        for st in model_states:
+            _append_log(args.log_file, f"[ OK ] {st['label']} 本地已就绪 -> {st['target_dir']}")
         return
 
-    # 2. 多线程并行下载，单行汇总进度条原地刷新
-    lock = threading.Lock()
-    state = {"done": done_bytes, "session": 0, "last_draw": 0.0}
-    start_ts = time.monotonic()
-    _render_bar(done_bytes, total_bytes, 0.0, done=False)
+    _draw_all(force=True)
 
-    def _worker(repo_id: str, rel: str, dest: Path, expected_size: int) -> None:
+    def _worker(model_idx: int, repo_id: str, rel: str, dest: Path, expected_size: int) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         part_path = dest.with_suffix(dest.suffix + ".part")
         url = (
@@ -129,27 +184,32 @@ def main() -> None:
                     break
                 out.write(chunk)
                 n = len(chunk)
-                now = time.monotonic()
                 with lock:
-                    state["done"] += n
-                    state["session"] += n
-                    if now - state["last_draw"] >= 0.15:
-                        elapsed = max(0.001, now - start_ts)
-                        _render_bar(state["done"], total_bytes, state["session"] / elapsed, done=False)
-                        state["last_draw"] = now
+                    st = model_states[model_idx]
+                    st["done"] += n
+                    st["session"] += n
+                    _draw_all(force=False)
         part_path.replace(dest)
+        with lock:
+            st = model_states[model_idx]
+            st["pending"] -= 1
+            if st["pending"] == 0:
+                st["done"] = st["total"]
+                st["end_ts"] = time.monotonic()
+            _draw_all(force=True)
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         futures = [pool.submit(_worker, *t) for t in tasks]
         for fut in as_completed(futures):
-            fut.result()  # 若任一下载失败立即抛出异常
+            fut.result()
 
-    elapsed = max(0.001, time.monotonic() - start_ts)
-    _render_bar(max(state["done"], total_bytes), total_bytes, state["session"] / elapsed, done=True)
-    _append_log(
-        args.log_file,
-        f"[ OK ] 全部模型并行下载完成 ({total_bytes / 1048576:.1f} MB, 均值 {state['session'] / elapsed / 1048576:.1f} MB/s)",
-    )
+    with lock:
+        _draw_all(force=True)
+    for st in model_states:
+        _append_log(
+            args.log_file,
+            f"[ OK ] {st['label']} 下载完成 ({st['total'] / 1048576:.1f} MB) -> {st['target_dir']}",
+        )
 
 
 if __name__ == "__main__":
