@@ -529,7 +529,23 @@ function Ensure-DockerRegistryMirrors {
             Write-Log "已预先写入 Docker Desktop 国内镜像源 ($($defaultMirrors.Count) 个) -> $djPath" "OK"
         } else {
             Write-Log "已写入 Docker Desktop 国内镜像源 ($($defaultMirrors.Count) 个) -> $djPath" "OK"
-            Write-Log "提示：若拉取镜像超时，请右键任务栏 Docker 图标点击 Restart Docker Desktop 使新镜像源生效。" "WARN"
+            Write-Log "必须重启 Docker Desktop 后新镜像源才会生效（否则后续拉取镜像仍会超时）！" "WARN"
+            if (-not $AutoApprove) {
+                Write-Host "  操作步骤：右键右下角任务栏 Docker 鲸鱼图标 -> 点击 [Restart Docker Desktop]" -ForegroundColor Yellow
+                while ($true) {
+                    [void](Read-Host "  请重启 Docker Desktop，待其恢复就绪后按回车继续")
+                    $prevEap = $ErrorActionPreference
+                    $ErrorActionPreference = "Continue"
+                    & docker info *> $null
+                    $ready = ($LASTEXITCODE -eq 0)
+                    $ErrorActionPreference = $prevEap
+                    if ($ready) {
+                        Write-Log "Docker Desktop 引擎已就绪，继续部署。" "OK"
+                        break
+                    }
+                    Write-Log "Docker Desktop 引擎仍在重启中，请稍等几秒待图标稳定后再按回车..." "WARN"
+                }
+            }
         }
         return
     }
