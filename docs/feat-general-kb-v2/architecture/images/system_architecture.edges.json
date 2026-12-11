@@ -134,7 +134,7 @@
   {
     "from": "card-kb-agent",
     "to": "card-sqlite",
-    "socketFrom": "bottom",
+    "socketFrom": "left",
     "socketTo": "top",
     "arrow": true,
     "style": "orthogonal",

@@ -325,14 +325,14 @@
     </g>
   </g>
   <g id="layer-4-connections">
-    <path d="M 296 186 L 384 186" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
-    <path id="conn-edge-1" d="M 296 186 L 384 186" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
+    <path d="M 296 175 L 384 175" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
+    <path id="conn-edge-1" d="M 296 175 L 384 175" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
     <path d="M 296 353 L 334 353 Q 339 353 339 358 L 339 404 Q 339 409 344 409 L 384 409" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
     <path id="conn-edge-2" d="M 296 353 L 334 353 Q 339 353 339 358 L 339 404 Q 339 409 344 409 L 384 409" fill="none" stroke="#22d3ee" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
     <path d="M 296 479 L 341 479 Q 346 479 346 474 L 346 454 Q 346 449 351 449 L 384 449" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
     <path id="conn-edge-3" d="M 296 479 L 341 479 Q 346 479 346 474 L 346 454 Q 346 449 351 449 L 384 449" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
-    <path d="M 588 288 L 588 336" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
-    <path id="conn-edge-4" d="M 588 288 L 588 336" fill="none" stroke="#10b981" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
+    <path d="M 522 288 L 522 336" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
+    <path id="conn-edge-4" d="M 522 288 L 522 336" fill="none" stroke="#10b981" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
     <path d="M 908 175 L 998 175" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
     <path id="conn-edge-5" d="M 908 175 L 998 175" fill="none" stroke="#f59e0b" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
     <path d="M 908 215 L 950 215 Q 955 215 955 220 L 955 309 Q 955 314 960 314 L 998 314" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
@@ -347,16 +347,16 @@
     <path id="conn-edge-10" d="M 779 522 L 779 568 Q 779 573 774 573 L 297 573 Q 292 573 292 578 L 292 636" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arr-dynamic)"/>
     <path d="M 522 522 L 522 554 Q 522 559 527 559 L 640 559 Q 645 559 645 564 L 645 636" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
     <path id="conn-edge-11" d="M 522 522 L 522 554 Q 522 559 527 559 L 640 559 Q 645 559 645 564 L 645 636" fill="none" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
-    <path d="M 704 288 L 704 307 Q 704 312 699 312 L 353 312 Q 348 312 348 317 L 348 574 Q 348 579 353 579 L 730 579 Q 735 579 735 584 L 735 636" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
-    <path id="conn-edge-12" d="M 704 288 L 704 307 Q 704 312 699 312 L 353 312 Q 348 312 348 317 L 348 574 Q 348 579 353 579 L 730 579 Q 735 579 735 584 L 735 636" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
+    <path d="M 384 215 L 360 215 Q 355 215 355 220 L 355 575 Q 355 580 360 580 L 730 580 Q 735 580 735 585 L 735 636" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
+    <path id="conn-edge-12" d="M 384 215 L 360 215 Q 355 215 355 220 L 355 575 Q 355 580 360 580 L 730 580 Q 735 580 735 585 L 735 636" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-dynamic)"/>
     <path d="M 825 522 L 825 575 Q 825 580 830 580 L 1128 580 Q 1133 580 1133 585 L 1133 636" fill="none" stroke="#0b0f19" stroke-width="4.8" stroke-linecap="butt" stroke-linejoin="round"/>
     <path id="conn-edge-13" d="M 825 522 L 825 575 Q 825 580 830 580 L 1128 580 Q 1133 580 1133 585 L 1133 636" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arr-dynamic)"/>
   </g>
   <g id="layer-5-labels">
     <g class="edge-label">
-          <polygon points="306,168 370.5,168 374,182 306,182" fill="#0b0f19" stroke="none"/>
-          <polygon points="306,168 370.5,168 374,182 306,182" fill="#38bdf8" fill-opacity="0.32" stroke="none"/>
-          <text x="339" y="179" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">SSE 双源问答</text>
+          <polygon points="306,157 370.5,157 374,171 306,171" fill="#0b0f19" stroke="none"/>
+          <polygon points="306,157 370.5,157 374,171 306,171" fill="#38bdf8" fill-opacity="0.32" stroke="none"/>
+          <text x="339" y="168" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">SSE 双源问答</text>
         </g>
     <g class="edge-label">
           <polygon points="344,374 405.5,374 409,388 344,388" fill="#0b0f19" stroke="none"/>
@@ -369,9 +369,9 @@
           <text x="321" y="472" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">MCP 检索</text>
         </g>
     <g class="edge-label">
-          <polygon points="593,305 691.5,305 695,319 593,319" fill="#0b0f19" stroke="none"/>
-          <polygon points="593,305 691.5,305 695,319 593,319" fill="#10b981" fill-opacity="0.32" stroke="none"/>
-          <text x="643" y="316" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">MCP检索·鉴权·热配置</text>
+          <polygon points="527,305 625.5,305 629,319 527,319" fill="#0b0f19" stroke="none"/>
+          <polygon points="527,305 625.5,305 629,319 527,319" fill="#10b981" fill-opacity="0.32" stroke="none"/>
+          <text x="577" y="316" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">MCP检索·鉴权·热配置</text>
         </g>
     <g class="edge-label">
           <polygon points="916,157 987.5,157 991,171 916,171" fill="#0b0f19" stroke="none"/>
@@ -398,7 +398,7 @@
           <polygon points="301.5,548 366,548 366,562 298,562" fill="#10b981" fill-opacity="0.32" stroke="none"/>
           <text x="333" y="559" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">RRF 混合召回</text>
         </g>
-    <g class="edge-label" transform="translate(155, 0)">
+    <g class="edge-label">
           <polygon points="511.5,555 564,555 564,569 508,569" fill="#0b0f19" stroke="none"/>
           <polygon points="511.5,555 564,555 564,569 508,569" fill="#38bdf8" fill-opacity="0.32" stroke="none"/>
           <text x="537" y="566" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">蓝绿切别名</text>
@@ -409,9 +409,9 @@
           <text x="583" y="552" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">配置与鉴权库</text>
         </g>
     <g class="edge-label">
-          <polygon points="502,561 578.5,561 582,575 502,575" fill="#0b0f19" stroke="none"/>
-          <polygon points="502,561 578.5,561 582,575 502,575" fill="#3b82f6" fill-opacity="0.32" stroke="none"/>
-          <text x="541" y="572" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">agent_chat.db</text>
+          <polygon points="402,573 478.5,573 482,587 402,587" fill="#0b0f19" stroke="none"/>
+          <polygon points="402,573 478.5,573 482,587 402,587" fill="#3b82f6" fill-opacity="0.32" stroke="none"/>
+          <text x="441" y="584" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" letter-spacing="0.2">agent_chat.db</text>
         </g>
     <g class="edge-label">
           <polygon points="956,562 998.5,562 1002,576 956,576" fill="#0b0f19" stroke="none"/>
@@ -421,7 +421,7 @@
   </g>
   <g id="layer-6-animations">
     <circle r="2.8" fill="#38bdf8" stroke="#ffffff" stroke-width="0.8" opacity="0">
-          <animateMotion path="M 296 186 L 384 186" dur="1.6s" repeatCount="indefinite" calcMode="paced"/>
+          <animateMotion path="M 296 175 L 384 175" dur="1.6s" repeatCount="indefinite" calcMode="paced"/>
           <animate attributeName="opacity" values="0;0.95;0.95;0" keyTimes="0;0.05;0.95;1" dur="1.6s" repeatCount="indefinite"/>
         </circle>
     <circle r="2.8" fill="#22d3ee" stroke="#ffffff" stroke-width="0.8" opacity="0">
@@ -433,7 +433,7 @@
           <animate attributeName="opacity" values="0;0.95;0.95;0" keyTimes="0;0.05;0.95;1" dur="1.6s" repeatCount="indefinite"/>
         </circle>
     <circle r="2.8" fill="#10b981" stroke="#ffffff" stroke-width="0.8" opacity="0">
-          <animateMotion path="M 588 288 L 588 336" dur="1.6s" repeatCount="indefinite" calcMode="paced"/>
+          <animateMotion path="M 522 288 L 522 336" dur="1.6s" repeatCount="indefinite" calcMode="paced"/>
           <animate attributeName="opacity" values="0;0.95;0.95;0" keyTimes="0;0.05;0.95;1" dur="1.6s" repeatCount="indefinite"/>
         </circle>
     <circle r="2.8" fill="#f59e0b" stroke="#ffffff" stroke-width="0.8" opacity="0">
@@ -465,8 +465,8 @@
           <animate attributeName="opacity" values="0;0.95;0.95;0" keyTimes="0;0.05;0.95;1" dur="2.2s" repeatCount="indefinite"/>
         </circle>
     <circle r="2.8" fill="#3b82f6" stroke="#ffffff" stroke-width="0.8" opacity="0">
-          <animateMotion path="M 704 288 L 704 307 Q 704 312 699 312 L 353 312 Q 348 312 348 317 L 348 574 Q 348 579 353 579 L 730 579 Q 735 579 735 584 L 735 636" dur="5.5s" repeatCount="indefinite" calcMode="paced"/>
-          <animate attributeName="opacity" values="0;0.95;0.95;0" keyTimes="0;0.05;0.95;1" dur="5.5s" repeatCount="indefinite"/>
+          <animateMotion path="M 384 215 L 360 215 Q 355 215 355 220 L 355 575 Q 355 580 360 580 L 730 580 Q 735 580 735 585 L 735 636" dur="4.2s" repeatCount="indefinite" calcMode="paced"/>
+          <animate attributeName="opacity" values="0;0.95;0.95;0" keyTimes="0;0.05;0.95;1" dur="4.2s" repeatCount="indefinite"/>
         </circle>
     <circle r="2.8" fill="#94a3b8" stroke="#ffffff" stroke-width="0.8" opacity="0">
           <animateMotion path="M 825 522 L 825 575 Q 825 580 830 580 L 1128 580 Q 1133 580 1133 585 L 1133 636" dur="3.8s" repeatCount="indefinite" calcMode="paced"/>
