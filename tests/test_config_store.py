@@ -7,8 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from kb_common.app_config import UnifiedDynamicConfig, mask_secret
-from kb_common.config_presets import build_preset_config, list_presets
-from kb_common.config_store import ConfigStore
+from kb_server.config_presets import build_preset_config, list_presets
+from kb_server.config_store import ConfigStore
 
 
 @pytest.mark.asyncio

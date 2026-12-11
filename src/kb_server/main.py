@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 
 from kb_common.app_config import get_server_config, get_system_config
 from kb_common.config import get_settings
-from kb_common.config_store import ConfigStateSnapshot, ConfigStore
+from kb_server.config_store import ConfigStateSnapshot, ConfigStore
 from kb_common.gateway_auth import get_auth_mode
 from kb_common.models import (
     AdminOverview,
@@ -27,8 +27,8 @@ from kb_common.models import (
     TaskInfo,
 )
 from kb_common.qdrant_admin import QdrantAliasManager
-from kb_common.tasks import TaskManager
-from kb_common.telemetry import TelemetrySampler
+from kb_server.tasks import TaskManager
+from kb_server.telemetry import TelemetrySampler
 from kb_ingest.engine import IngestEngine
 from kb_ingest.parser import SUPPORTED_EXTENSIONS
 from kb_server.auth import (

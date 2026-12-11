@@ -20,8 +20,8 @@ from kb_common.app_config import (
     is_masked_secret,
 )
 from kb_common.config import Settings
-from kb_common.config_presets import build_preset_config, list_presets
-from kb_common.config_store import ConfigStateSnapshot, ConfigStore
+from kb_server.config_presets import build_preset_config, list_presets
+from kb_server.config_store import ConfigStateSnapshot, ConfigStore
 from kb_common.sparse import reload_jieba_dict_from_text
 from kb_common.web_search import search_web_sources
 from kb_server.auth import require_admin
