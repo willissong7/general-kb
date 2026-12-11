@@ -179,33 +179,39 @@ function Invoke-DockerCommand {
     if (-not $Ctx.Mode) {
         throw "未检测到可用的 Docker 运行环境，请先执行「首次一键部署」安装并配置 Docker。"
     }
-    if ($Ctx.Mode -eq "desktop") {
-        Write-Log "执行宿主机命令: $Command" "INFO"
-        Push-Location $RepoRoot
-        try {
-            Invoke-Expression $Command 2>&1 | ForEach-Object {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if ($Ctx.Mode -eq "desktop") {
+            Write-Log "执行宿主机命令: $Command" "INFO"
+            Push-Location $RepoRoot
+            try {
+                Invoke-Expression $Command 2>&1 | ForEach-Object {
+                    $t = $_.ToString()
+                    Write-Host $t
+                    Add-Content -Path $LogFile -Value $t -Encoding UTF8
+                }
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
+                }
+            } finally {
+                Pop-Location
+            }
+        } else {
+            $wslRepo = Convert-ToWslPath $RepoRoot
+            $bashCmd = "cd '$wslRepo' && $Command"
+            Write-Log "执行 WSL2 ($($Ctx.WslDistro)) 命令: $Command" "INFO"
+            & wsl.exe -d $Ctx.WslDistro -u root -- bash -c $bashCmd 2>&1 | ForEach-Object {
                 $t = $_.ToString()
                 Write-Host $t
                 Add-Content -Path $LogFile -Value $t -Encoding UTF8
             }
             if ($LASTEXITCODE -ne 0) {
-                throw "Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
+                throw "WSL2 Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
             }
-        } finally {
-            Pop-Location
         }
-    } else {
-        $wslRepo = Convert-ToWslPath $RepoRoot
-        $bashCmd = "cd '$wslRepo' && $Command"
-        Write-Log "执行 WSL2 ($($Ctx.WslDistro)) 命令: $Command" "INFO"
-        & wsl.exe -d $Ctx.WslDistro -u root -- bash -c $bashCmd 2>&1 | ForEach-Object {
-            $t = $_.ToString()
-            Write-Host $t
-            Add-Content -Path $LogFile -Value $t -Encoding UTF8
-        }
-        if ($LASTEXITCODE -ne 0) {
-            throw "WSL2 Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
-        }
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 }
 
@@ -491,20 +497,27 @@ function Invoke-EnvCheckAndDeploy {
         Copy-Item -Path $EnvExample -Destination $EnvFile -Force
         Set-EnvValue -EnvPath $EnvFile -Key "AUTH_MODE" -Value "local"
 
-        Write-Host ""
-        Write-Log "开始交互式配置（直接回车采用默认值，后续均可在 /admin 管理后台随时修改）：" "INFO"
-        Write-Host "  可选业务预设: [1] general (通用知识库，默认)  [2] parenting (科学育儿)  [3] tech_docs (技术文档)" -ForegroundColor Cyan
-        $presetChoice = Read-Host "  请选择初始知识库预设 [1/2/3]（默认 1）"
-        $presetVal = switch ($presetChoice.Trim()) { "2" { "parenting" } "3" { "tech_docs" } default { "general" } }
+        if ($AutoApprove) {
+            $presetVal = "general"
+            $llmUrl = "http://host.docker.internal:8081/v1"
+            $llmModel = "Qwen3-8B-Q4_K_M"
+            Write-Log "AutoApprove 已开启，使用默认配置（general / $llmUrl / $llmModel）" "INFO"
+        } else {
+            Write-Host ""
+            Write-Log "开始交互式配置（直接回车采用默认值，后续均可在 /admin 管理后台随时修改）：" "INFO"
+            Write-Host "  可选业务预设: [1] general (通用知识库，默认)  [2] parenting (科学育儿)  [3] tech_docs (技术文档)" -ForegroundColor Cyan
+            $presetChoice = Read-Host "  请选择初始知识库预设 [1/2/3]（默认 1）"
+            $presetVal = switch ("$presetChoice".Trim()) { "2" { "parenting" } "3" { "tech_docs" } default { "general" } }
+
+            $llmUrl = Read-Host "  请输入外部 OpenAI 兼容 LLM API 地址（默认 http://host.docker.internal:8081/v1）"
+            if ([string]::IsNullOrWhiteSpace($llmUrl)) { $llmUrl = "http://host.docker.internal:8081/v1" }
+
+            $llmModel = Read-Host "  请输入 LLM 模型名称（默认 Qwen3-8B-Q4_K_M）"
+            if ([string]::IsNullOrWhiteSpace($llmModel)) { $llmModel = "Qwen3-8B-Q4_K_M" }
+        }
         Set-EnvValue -EnvPath $EnvFile -Key "INIT_PRESET" -Value $presetVal
-
-        $llmUrl = Read-Host "  请输入外部 OpenAI 兼容 LLM API 地址（默认 http://host.docker.internal:8081/v1）"
-        if ([string]::IsNullOrWhiteSpace($llmUrl)) { $llmUrl = "http://host.docker.internal:8081/v1" }
-        Set-EnvValue -EnvPath $EnvFile -Key "LLM_BASE_URL" -Value $llmUrl.Trim()
-
-        $llmModel = Read-Host "  请输入 LLM 模型名称（默认 Qwen3-8B-Q4_K_M）"
-        if ([string]::IsNullOrWhiteSpace($llmModel)) { $llmModel = "Qwen3-8B-Q4_K_M" }
-        Set-EnvValue -EnvPath $EnvFile -Key "LLM_MODEL_NAME" -Value $llmModel.Trim()
+        Set-EnvValue -EnvPath $EnvFile -Key "LLM_BASE_URL" -Value "$llmUrl".Trim()
+        Set-EnvValue -EnvPath $EnvFile -Key "LLM_MODEL_NAME" -Value "$llmModel".Trim()
 
         Write-Log "已生成 .env（AUTH_MODE=local, INIT_PRESET=$presetVal, LLM_BASE_URL=$llmUrl, LLM_MODEL_NAME=$llmModel）" "OK"
     }
@@ -520,10 +533,16 @@ function Invoke-EnvCheckAndDeploy {
         $initPreset = "general"
         $presetLine = Get-Content -Path $EnvFile -Encoding UTF8 | Where-Object { $_ -match "^\s*INIT_PRESET\s*=" } | Select-Object -First 1
         if ($presetLine -match "=\s*([^\s#]+)") { $initPreset = $Matches[1].Trim() }
-        & $PyInfo.Exe (Join-Path $RepoRoot "scripts\init_db.py") --preset $initPreset 2>&1 | ForEach-Object {
-            $t = $_.ToString()
-            Write-Host $t
-            Add-Content -Path $LogFile -Value $t -Encoding UTF8
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            & $PyInfo.Exe (Join-Path $RepoRoot "scripts\init_db.py") --preset $initPreset 2>&1 | ForEach-Object {
+                $t = $_.ToString()
+                Write-Host $t
+                Add-Content -Path $LogFile -Value $t -Encoding UTF8
+            }
+        } finally {
+            $ErrorActionPreference = $prevEap
         }
     }
 
@@ -536,19 +555,25 @@ function Invoke-EnvCheckAndDeploy {
     } elseif ($effectiveSkipModels -or (-not $PyInfo)) {
         Write-Log "跳过本地离线下载（将由 infinity-models 启动时自动在线拉取）" "INFO"
     } else {
-        & $PyInfo.Exe -c "import modelscope" 2>$null
-        $hasMs = ($LASTEXITCODE -eq 0)
-        if (-not $hasMs -and (Confirm-Action "尚未安装 modelscope 包（用于国内高速下载 Embedding/Reranker 模型），确认安装？")) {
-            & $PyInfo.Exe -m pip install -U modelscope 2>&1 | ForEach-Object { Add-Content -Path $LogFile -Value $_.ToString() -Encoding UTF8 }
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            & $PyInfo.Exe -c "import modelscope" 2>$null
             $hasMs = ($LASTEXITCODE -eq 0)
-        }
-        if ($hasMs) {
-            Write-Log "开始下载 Embedding + Reranker 权重（--skip-llm，不下载 5GB LLM）..." "INFO"
-            & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm 2>&1 | ForEach-Object {
-                $t = $_.ToString()
-                Write-Host $t
-                Add-Content -Path $LogFile -Value $t -Encoding UTF8
+            if (-not $hasMs -and (Confirm-Action "尚未安装 modelscope 包（用于国内高速下载 Embedding/Reranker 模型），确认安装？")) {
+                & $PyInfo.Exe -m pip install -U modelscope 2>&1 | ForEach-Object { Add-Content -Path $LogFile -Value $_.ToString() -Encoding UTF8 }
+                $hasMs = ($LASTEXITCODE -eq 0)
             }
+            if ($hasMs) {
+                Write-Log "开始下载 Embedding + Reranker 权重（--skip-llm，不下载 5GB LLM）..." "INFO"
+                & $PyInfo.Exe (Join-Path $RepoRoot "scripts\download_models.py") --skip-llm 2>&1 | ForEach-Object {
+                    $t = $_.ToString()
+                    Write-Host $t
+                    Add-Content -Path $LogFile -Value $t -Encoding UTF8
+                }
+            }
+        } finally {
+            $ErrorActionPreference = $prevEap
         }
     }
     if ((Test-Path $EmbDir) -and (Test-Path $RerankDir)) {
@@ -735,7 +760,7 @@ while ($true) {
 
     $sel = Read-Host "请选择操作 [0-7]"
     Write-Host ""
-    switch ($sel.Trim()) {
+    switch ("$sel".Trim()) {
         "1" { Invoke-Dispatch -Act "deploy" }
         "2" { Invoke-Dispatch -Act "start" }
         "3" { Invoke-Dispatch -Act "stop" }
