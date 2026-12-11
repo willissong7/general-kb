@@ -348,7 +348,7 @@
     </header>
 
     <!-- Scrollable Chat Stream -->
-    <main id="chatBox" class="flex-1 overflow-y-auto thin-scroll">
+    <main id="chatBox" class="flex-1 overflow-y-auto thin-scroll relative" @scroll="handleChatScroll($event)">
       <div class="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-6">
 
         <!-- Welcome Empty State (Config-Driven) -->
@@ -524,7 +524,12 @@
     </main>
 
     <!-- Bottom Floating Capsule Composer -->
-    <div class="shrink-0 bg-gradient-to-t from-white via-white to-white/80 px-4 sm:px-6 pb-4 pt-2">
+    <div class="shrink-0 relative bg-gradient-to-t from-white via-white to-white/80 px-4 sm:px-6 pb-4 pt-2">
+      <button x-show="messages.length > 0 && !stickToBottom" x-cloak type="button"
+              @click="scrollToBottom(true)"
+              class="absolute -top-9 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-white/95 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 shadow-sm text-xs text-slate-600 hover:text-blue-700 font-medium flex items-center gap-1 transition">
+        <span>↓ 回到底部</span>
+      </button>
       <div class="max-w-3xl mx-auto">
         <div class="rounded-2xl bg-white border border-slate-200 shadow-sm focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 transition p-3">
           <textarea
@@ -750,6 +755,7 @@
         fastMode: true,
         webSearchEnabled: false,
         isStreaming: false,
+        stickToBottom: true,
         abortController: null,
         activeCitation: null,
         toastMsg: '',
@@ -1024,7 +1030,7 @@
             this.currentTitle = data.session.title || '新对话';
             this.messages = (data.items || []).map(m => ({ ...m, streaming: false }));
             this.mobileSidebarOpen = false;
-            this.scrollToBottom();
+            this.scrollToBottom(true);
           } catch {}
         },
 
@@ -1101,10 +1107,19 @@
           return this.escapeHtml(text).replace(/\n/g, '<br/>');
         },
 
-        scrollToBottom() {
+        handleChatScroll(e) {
+          const box = e.target;
+          if (!box) return;
+          const distFromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
+          this.stickToBottom = distFromBottom <= 60;
+        },
+
+        scrollToBottom(force = false) {
+          if (force) this.stickToBottom = true;
+          if (!this.stickToBottom) return;
           this.$nextTick(() => {
             const box = document.getElementById('chatBox');
-            if (box) box.scrollTop = box.scrollHeight;
+            if (box && this.stickToBottom) box.scrollTop = box.scrollHeight;
           });
         },
 
@@ -1215,7 +1230,7 @@
 
           this.isStreaming = true;
           this.abortController = new AbortController();
-          this.scrollToBottom();
+          this.scrollToBottom(true);
 
           try {
             const resp = await fetch('/api/v1/chat/stream', {
