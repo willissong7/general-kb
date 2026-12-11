@@ -183,15 +183,21 @@ function Invoke-DockerCommand {
     }
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
+    $env:COMPOSE_ANSI = "never"
+    $env:BUILDKIT_PROGRESS = "plain"
     try {
         if ($Ctx.Mode -eq "desktop") {
             Write-Log "执行宿主机命令: $Command" "INFO"
             Push-Location $RepoRoot
             try {
                 Invoke-Expression $Command 2>&1 | ForEach-Object {
-                    $t = $_.ToString()
-                    Write-Host $t
-                    Add-Content -Path $LogFile -Value $t -Encoding UTF8
+                    foreach ($subLine in ($_.ToString() -split "`r?`n")) {
+                        $clean = $subLine.TrimEnd("`r")
+                        if ($clean.Trim().Length -gt 0) {
+                            Write-Host $clean
+                            Add-Content -Path $LogFile -Value $clean -Encoding UTF8
+                        }
+                    }
                 }
                 if ($LASTEXITCODE -ne 0) {
                     throw "Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
@@ -201,12 +207,16 @@ function Invoke-DockerCommand {
             }
         } else {
             $wslRepo = Convert-ToWslPath $RepoRoot
-            $bashCmd = "cd '$wslRepo' && $Command"
+            $bashCmd = "cd '$wslRepo' && COMPOSE_ANSI=never BUILDKIT_PROGRESS=plain $Command"
             Write-Log "执行 WSL2 ($($Ctx.WslDistro)) 命令: $Command" "INFO"
             & wsl.exe -d $Ctx.WslDistro -u root -- bash -c $bashCmd 2>&1 | ForEach-Object {
-                $t = $_.ToString()
-                Write-Host $t
-                Add-Content -Path $LogFile -Value $t -Encoding UTF8
+                foreach ($subLine in ($_.ToString() -split "`r?`n")) {
+                    $clean = $subLine.TrimEnd("`r")
+                    if ($clean.Trim().Length -gt 0) {
+                        Write-Host $clean
+                        Add-Content -Path $LogFile -Value $clean -Encoding UTF8
+                    }
+                }
             }
             if ($LASTEXITCODE -ne 0) {
                 throw "WSL2 Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
