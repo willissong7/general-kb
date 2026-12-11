@@ -447,53 +447,75 @@ function Invoke-EnvCheckAndDeploy {
             Write-Host "  [N] 暂不安装并返回" -ForegroundColor DarkGray
             $choice = Read-Host "请选择 [1/2/N]（默认 1）"
             if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "1" }
+            $choice = "$choice".Trim()
+            $skipDesktopConfirm = $false
 
-            if ($choice -eq "1") {
-                if (-not $HasWinget) {
-                    Write-Log "无 winget，请手动下载 https://www.docker.com/products/docker-desktop/ 安装后重试。" "ERROR"
-                    return
-                }
-                if (-not (Confirm-Action "确认通过 winget 安装 Docker Desktop (Docker.DockerDesktop)？")) { return }
-                Write-Log "正在通过 winget 下载并安装 Docker Desktop（约 550 MB，请留意 UAC 弹窗）..." "INFO"
-                $prevEap = $ErrorActionPreference
-                $ErrorActionPreference = "Continue"
-                & winget.exe install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
-                $wExit = $LASTEXITCODE
-                $ErrorActionPreference = $prevEap
-
-                $ddExe = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
-                if ($wExit -eq 0 -and ((Test-Path $ddExe) -or (Get-Command docker.exe -ErrorAction SilentlyContinue))) {
-                    Write-Log "Docker Desktop 已成功安装至: $ddExe" "OK"
-                    if (Test-Path $ddExe) {
-                        Write-Log "正在尝试自动启动 Docker Desktop，请等待托盘图标显示就绪后再重新运行 start.bat。" "INFO"
-                        Start-Process -FilePath $ddExe -ErrorAction SilentlyContinue
+            while ($true) {
+                if ($choice -eq "1") {
+                    if (-not $HasWinget) {
+                        Write-Log "无 winget，请手动下载 https://www.docker.com/products/docker-desktop/ 安装，或改选 [2] WSL2。" "ERROR"
+                        return
                     }
-                } else {
+                    if (-not $skipDesktopConfirm) {
+                        if (-not (Confirm-Action "确认通过 winget 安装 Docker Desktop (Docker.DockerDesktop)？")) { return }
+                    }
+                    Write-Log "正在通过 winget 下载并安装 Docker Desktop（约 550 MB，请留意 UAC 弹窗）..." "INFO"
+                    $prevEap = $ErrorActionPreference
+                    $ErrorActionPreference = "Continue"
+                    & winget.exe install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+                    $wExit = $LASTEXITCODE
+                    $ErrorActionPreference = $prevEap
+
+                    $ddExe = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+                    if ($wExit -eq 0 -and ((Test-Path $ddExe) -or (Get-Command docker.exe -ErrorAction SilentlyContinue))) {
+                        Write-Log "Docker Desktop 已成功安装至: $ddExe" "OK"
+                        if (Test-Path $ddExe) {
+                            Write-Log "正在尝试自动启动 Docker Desktop，请等待托盘图标显示就绪后再重新运行 start.bat。" "INFO"
+                            Start-Process -FilePath $ddExe -ErrorAction SilentlyContinue
+                        }
+                        return
+                    }
+
                     Write-Log "Docker Desktop 安装未成功 (winget ExitCode=$wExit，且未检测到 $ddExe)。" "ERROR"
                     Write-Log "常见原因：国内网络访问 winget/Docker 源超时，或取消了 UAC 提权弹窗。" "WARN"
-                    Write-Log "建议：手动下载安装包 https://www.docker.com/products/docker-desktop/ 安装，或改选 [2] 安装 WSL2 + Linux Docker。" "INFO"
-                }
-                return
-            } elseif ($choice -eq "2") {
-                $distros = Get-WslDistros
-                $targetDistro = if ($distros.Count -gt 0) { $distros[0] } else { "Ubuntu-24.04" }
-                if ($distros.Count -eq 0) {
-                    if (-not (Confirm-Action "未检测到 WSL2 发行版，确认执行 'wsl --install -d Ubuntu-24.04'？")) { return }
-                    wsl.exe --install -d Ubuntu-24.04
-                    Write-Log "WSL2 安装已触发。如提示重启电脑，请重启并完成 Ubuntu 初始化后再运行 manage.bat。" "WARN"
+                    if ($AutoApprove) { return }
+
+                    Write-Host "  [R] 重试 winget 安装 Docker Desktop" -ForegroundColor Cyan
+                    Write-Host "  [2] 改用 WSL2 (Ubuntu-24.04) + Linux Docker Engine" -ForegroundColor Yellow
+                    Write-Host "  [Q] 退出并返回主菜单（也可手动下载 https://www.docker.com/products/docker-desktop/）" -ForegroundColor DarkGray
+                    $retryChoice = Read-Host "请选择 [R/2/Q]（默认 R）"
+                    $retryKey = "$retryChoice".Trim().ToUpper()
+                    if ([string]::IsNullOrWhiteSpace($retryKey) -or $retryKey -eq "R") {
+                        $skipDesktopConfirm = $true
+                        continue
+                    } elseif ($retryKey -eq "2") {
+                        $choice = "2"
+                        continue
+                    } else {
+                        return
+                    }
+                } elseif ($choice -eq "2") {
+                    $distros = Get-WslDistros
+                    $targetDistro = if ($distros.Count -gt 0) { $distros[0] } else { "Ubuntu-24.04" }
+                    if ($distros.Count -eq 0) {
+                        if (-not (Confirm-Action "未检测到 WSL2 发行版，确认执行 'wsl --install -d Ubuntu-24.04'？")) { return }
+                        wsl.exe --install -d Ubuntu-24.04
+                        Write-Log "WSL2 安装已触发。如提示重启电脑，请重启并完成 Ubuntu 初始化后再运行 start.bat。" "WARN"
+                        return
+                    }
+                    if (-not (Confirm-Action "确认在 WSL2 ($targetDistro) 内安装 Linux Docker Engine？")) { return }
+                    wsl.exe -d $targetDistro -u root -- bash -c "curl -fsSL https://get.docker.com | sh && service docker start"
+                    $ctx = Resolve-DockerContext
+                    if (-not $ctx.Mode) {
+                        Write-Log "WSL2 Docker 安装后未能启动，请检查 Docker 服务状态后重试。" "ERROR"
+                        return
+                    }
+                    Write-Log "WSL2 ($($ctx.WslDistro)) Docker Engine 安装并启动成功！" "OK"
+                    break
+                } else {
+                    Write-Log "已取消 Docker 安装。" "WARN"
                     return
                 }
-                if (-not (Confirm-Action "确认在 WSL2 ($targetDistro) 内安装 Linux Docker Engine？")) { return }
-                wsl.exe -d $targetDistro -u root -- bash -c "curl -fsSL https://get.docker.com | sh && service docker start"
-                $ctx = Resolve-DockerContext
-                if (-not $ctx.Mode) {
-                    Write-Log "WSL2 Docker 安装后未能启动，请检查 Docker 服务状态后重试。" "ERROR"
-                    return
-                }
-                Write-Log "WSL2 ($($ctx.WslDistro)) Docker Engine 安装并启动成功！" "OK"
-            } else {
-                Write-Log "已取消 Docker 安装。" "WARN"
-                return
             }
         }
     }
@@ -547,12 +569,46 @@ function Invoke-EnvCheckAndDeploy {
             Write-Log "未检测到 Python，已指定 -SkipModels，跳过安装。" "INFO"
         } else {
             if ($HasWinget -and (Confirm-Action "未检测到 Python 3.10+，确认通过 winget 安装 Python 3.11？（选 N 将跳过离线下载改用在线拉取）")) {
-                winget install -e --id Python.Python.3.11 --accept-package-agreements --accept-source-agreements
-                $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
-                $PyInfo = Find-WorkingPython
-                if (-not $PyInfo) {
-                    Write-Log "Python 已安装但 PATH 尚未刷新，本次将由容器启动时在线拉取模型。" "WARN"
-                    $effectiveSkipModels = $true
+                while ($true) {
+                    Write-Log "正在通过 winget 安装 Python 3.11..." "INFO"
+                    $prevEap = $ErrorActionPreference
+                    $ErrorActionPreference = "Continue"
+                    & winget.exe install -e --id Python.Python.3.11 --accept-package-agreements --accept-source-agreements
+                    $pyExit = $LASTEXITCODE
+                    $ErrorActionPreference = $prevEap
+
+                    $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+                    $PyInfo = Find-WorkingPython
+                    if ($pyExit -eq 0 -and $PyInfo) {
+                        Write-Log "Python 3.11 安装成功: $($PyInfo.Version) ($($PyInfo.Exe))" "OK"
+                        break
+                    }
+
+                    if ($pyExit -eq 0 -and (-not $PyInfo)) {
+                        Write-Log "winget 返回成功但当前会话 PATH 尚未检测到 Python（重启终端后生效）。" "WARN"
+                    } else {
+                        Write-Log "Python 3.11 安装未成功 (winget ExitCode=$pyExit)。" "ERROR"
+                    }
+
+                    if ($AutoApprove) {
+                        Write-Log "AutoApprove 模式跳过 Python 安装，将由容器启动时在线拉取模型。" "WARN"
+                        $effectiveSkipModels = $true
+                        break
+                    }
+                    Write-Host "  [R] 重试 winget 安装 Python 3.11" -ForegroundColor Cyan
+                    Write-Host "  [S] 跳过 Python 安装（改由容器启动时在线拉取模型）" -ForegroundColor Yellow
+                    Write-Host "  [Q] 中止部署并返回主菜单" -ForegroundColor DarkGray
+                    $pyChoice = Read-Host "请选择 [R/S/Q]（默认 R）"
+                    $pyKey = "$pyChoice".Trim().ToUpper()
+                    if ([string]::IsNullOrWhiteSpace($pyKey) -or $pyKey -eq "R") {
+                        continue
+                    } elseif ($pyKey -eq "S") {
+                        Write-Log "跳过 Python 安装，将由 infinity-models 容器在线拉取模型。" "INFO"
+                        $effectiveSkipModels = $true
+                        break
+                    } else {
+                        return
+                    }
                 }
             } else {
                 Write-Log "跳过 Python 安装，将由 infinity-models 容器在线拉取模型。" "INFO"

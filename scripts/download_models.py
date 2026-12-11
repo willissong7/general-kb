@@ -15,6 +15,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -50,6 +51,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (General-KB Model Downloader)"}
 CHUNK_BYTES = 512 * 1024  # 512 KiB
 BAR_WIDTH = 22
 MAX_WORKERS = 4
+MAX_RETRIES = 3
 
 
 def _append_log(log_file: Path | None, message: str) -> None:
@@ -64,10 +66,18 @@ def _append_log(log_file: Path | None, message: str) -> None:
 
 def _list_repo_files(repo_id: str) -> list[dict]:
     url = f"https://modelscope.cn/api/v1/models/{repo_id}/repo/files?Recursive=True"
-    req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    return [f for f in data.get("Data", {}).get("Files", []) if f.get("Type") == "blob"]
+    last_err: Exception | None = None
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return [f for f in data.get("Data", {}).get("Files", []) if f.get("Type") == "blob"]
+        except Exception as exc:
+            last_err = exc
+            if attempt < MAX_RETRIES:
+                time.sleep(2 ** attempt)
+    raise RuntimeError(f"获取 ModelScope 仓库 {repo_id} 文件清单失败（已重试 {MAX_RETRIES} 次）: {last_err}")
 
 
 def _format_bar_line(label: str, done_bytes: int, total_bytes: int, speed_bps: float, is_done: bool) -> str:
@@ -101,7 +111,7 @@ def main() -> None:
 
     # 1. 拉取各模型文件清单并初始化每行状态
     model_states: list[dict] = []
-    tasks: list[tuple[int, str, str, Path, int]] = []
+    tasks: list[tuple[int, str, str, Path, int, int]] = []
 
     for idx, (label, repo_id, target_dir, only_file) in enumerate(targets):
         files = _list_repo_files(repo_id)
@@ -117,12 +127,24 @@ def main() -> None:
             rel = f["Path"]
             size = int(f.get("Size") or 0)
             dest = target_dir / rel
+            part_path = dest.with_suffix(dest.suffix + ".part")
             total_b += size
             if dest.exists() and size > 0 and dest.stat().st_size == size:
                 done_b += size
             else:
+                init_part = 0
+                if part_path.exists():
+                    psize = part_path.stat().st_size
+                    if 0 < psize < size:
+                        init_part = psize
+                        done_b += init_part
+                    elif size > 0 and psize > size:
+                        try:
+                            part_path.unlink()
+                        except OSError:
+                            pass
                 pending_count += 1
-                tasks.append((idx, repo_id, rel, dest, size))
+                tasks.append((idx, repo_id, rel, dest, size, init_part))
 
         model_states.append(
             {
@@ -169,27 +191,86 @@ def main() -> None:
 
     _draw_all(force=True)
 
-    def _worker(model_idx: int, repo_id: str, rel: str, dest: Path, expected_size: int) -> None:
+    def _worker(model_idx: int, repo_id: str, rel: str, dest: Path, expected_size: int, init_part: int) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         part_path = dest.with_suffix(dest.suffix + ".part")
         url = (
             f"https://modelscope.cn/api/v1/models/{repo_id}/repo"
             f"?Revision=master&FilePath={urllib.parse.quote(rel)}"
         )
-        req = urllib.request.Request(url, headers=HEADERS)
-        with urllib.request.urlopen(req, timeout=60) as resp, part_path.open("wb") as out:
-            while True:
-                chunk = resp.read(CHUNK_BYTES)
-                if not chunk:
+        counted = init_part
+        last_err: Exception | None = None
+
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                resume_from = part_path.stat().st_size if part_path.exists() else 0
+                if expected_size > 0 and resume_from > expected_size:
+                    part_path.unlink(missing_ok=True)
+                    resume_from = 0
+
+                if resume_from != counted:
+                    with lock:
+                        model_states[model_idx]["done"] += resume_from - counted
+                        counted = resume_from
+                        _draw_all(force=False)
+
+                if expected_size > 0 and resume_from == expected_size:
+                    part_path.replace(dest)
+                    last_err = None
                     break
-                out.write(chunk)
-                n = len(chunk)
-                with lock:
-                    st = model_states[model_idx]
-                    st["done"] += n
-                    st["session"] += n
-                    _draw_all(force=False)
-        part_path.replace(dest)
+
+                req_headers = dict(HEADERS)
+                if resume_from > 0:
+                    req_headers["Range"] = f"bytes={resume_from}-"
+                req = urllib.request.Request(url, headers=req_headers)
+
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    status = getattr(resp, "status", 200)
+                    if resume_from > 0 and status != 206:
+                        # 服务端不支持 Range 续传，回退为从头覆盖写入
+                        with lock:
+                            model_states[model_idx]["done"] -= counted
+                            counted = 0
+                            _draw_all(force=False)
+                        file_mode = "wb"
+                    else:
+                        file_mode = "ab" if resume_from > 0 else "wb"
+
+                    with part_path.open(file_mode) as out:
+                        while True:
+                            chunk = resp.read(CHUNK_BYTES)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            n = len(chunk)
+                            counted += n
+                            with lock:
+                                st = model_states[model_idx]
+                                st["done"] += n
+                                st["session"] += n
+                                _draw_all(force=False)
+
+                actual_size = part_path.stat().st_size if part_path.exists() else 0
+                if expected_size > 0 and actual_size < expected_size:
+                    raise OSError(f"连接提前中断 ({actual_size}/{expected_size} bytes)")
+
+                part_path.replace(dest)
+                last_err = None
+                break
+            except Exception as exc:
+                last_err = exc
+                if isinstance(exc, urllib.error.HTTPError) and exc.code == 416:
+                    part_path.unlink(missing_ok=True)
+                _append_log(
+                    args.log_file,
+                    f"[WARN] {repo_id}/{rel} 第 {attempt}/{MAX_RETRIES} 次下载中断: {exc}",
+                )
+                if attempt < MAX_RETRIES:
+                    time.sleep(2 ** attempt)
+
+        if last_err is not None:
+            raise RuntimeError(f"{repo_id}/{rel} 重试 {MAX_RETRIES} 次后仍失败: {last_err}") from last_err
+
         with lock:
             st = model_states[model_idx]
             st["pending"] -= 1
