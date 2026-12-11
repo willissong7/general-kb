@@ -1210,7 +1210,8 @@
 
   <script>
     (function setupSubpathApiBase() {
-      const apiBase = location.pathname.replace(/\/admin\/?$/, '').replace(/\/$/, '');
+      const cleanPath = location.pathname.replace(/\/$/, '');
+      const apiBase = (cleanPath === '' || cleanPath === '/admin') ? '' : cleanPath;
       if (apiBase) {
         const origFetch = window.fetch.bind(window);
         window.fetch = (input, init) => {
@@ -1226,8 +1227,8 @@
       return {
         activeTab: 'overview',
         chatUrl: (() => {
-          const base = window.location.pathname.replace(/\/admin\/?$/, '').replace(/\/$/, '');
-          return base ? `${base.replace(/-admin$/, '')}/` : `${window.location.protocol}//${window.location.hostname}:8090/`;
+          const parent = window.location.pathname.replace(/\/admin\/?$/, '').replace(/\/$/, '');
+          return parent ? `${parent}/` : `${window.location.protocol}//${window.location.hostname}:8090/`;
         })(),
         toastMsg: '',
         toastType: 'info',
