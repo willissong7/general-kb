@@ -179,43 +179,49 @@ function Resolve-DockerContext {
         Version    = ""
     }
 
-    # 1. 优先宿主机 Docker Desktop
-    if (Get-Command docker.exe -ErrorAction SilentlyContinue) {
-        $null = docker info 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            $ctx.Mode = "desktop"
-            $ctx.Version = (docker --version 2>$null)
-        }
-    }
-
-    # 2. 回退 WSL2 Linux Docker Engine
-    if (-not $ctx.Mode) {
-        $distros = Get-WslDistros
-        $candidates = if ($ctx.WslDistro) { @($ctx.WslDistro) } else { $distros }
-        foreach ($d in $candidates) {
-            if (Test-WslDocker -DistroName $d) {
-                $ctx.Mode = "wsl"
-                $ctx.WslDistro = $d
-                $ctx.Version = (wsl.exe -d $d -u root -- docker --version 2>$null)
-                break
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        # 1. 优先宿主机 Docker Desktop
+        if (Get-Command docker.exe -ErrorAction SilentlyContinue) {
+            & docker.exe info *> $null
+            if ($LASTEXITCODE -eq 0) {
+                $ctx.Mode = "desktop"
+                $ctx.Version = ((& docker.exe --version 2>$null) -join " ").Trim()
             }
         }
-    }
 
-    # 3. GPU / CPU 模式自动判定
-    if (-not $CpuOnly -and (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue)) {
-        $gpuInfo = nvidia-smi.exe --query-gpu=name,memory.total --format=csv,noheader 2>$null
-        if ($LASTEXITCODE -eq 0 -and $gpuInfo) {
-            $ctx.HasGpu = $true
+        # 2. 回退 WSL2 Linux Docker Engine
+        if (-not $ctx.Mode) {
+            $distros = Get-WslDistros
+            $candidates = if ($ctx.WslDistro) { @($ctx.WslDistro) } else { $distros }
+            foreach ($d in $candidates) {
+                if (Test-WslDocker -DistroName $d) {
+                    $ctx.Mode = "wsl"
+                    $ctx.WslDistro = $d
+                    $ctx.Version = ((& wsl.exe -d $d -u root -- docker --version 2>$null) -join " ").Trim()
+                    break
+                }
+            }
         }
-    }
-    if (-not $ctx.HasGpu) {
-        $ctx.UseCpuMode = $true
-    } elseif ($ctx.Mode -eq "wsl") {
-        $wslCtk = wsl.exe -d $ctx.WslDistro -u root -- bash -c "command -v nvidia-ctk >/dev/null 2>&1 && echo OK || echo MISSING" 2>$null
-        if ($wslCtk -notmatch "OK") {
+
+        # 3. GPU / CPU 模式自动判定
+        if (-not $CpuOnly -and (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue)) {
+            $gpuInfo = (& nvidia-smi.exe --query-gpu=name,memory.total --format=csv,noheader 2>$null) -join " "
+            if ($LASTEXITCODE -eq 0 -and $gpuInfo) {
+                $ctx.HasGpu = $true
+            }
+        }
+        if (-not $ctx.HasGpu) {
             $ctx.UseCpuMode = $true
+        } elseif ($ctx.Mode -eq "wsl") {
+            $wslCtk = (& wsl.exe -d $ctx.WslDistro -u root -- bash -c "command -v nvidia-ctk >/dev/null 2>&1 && echo OK || echo MISSING" 2>$null) -join " "
+            if ($wslCtk -notmatch "OK") {
+                $ctx.UseCpuMode = $true
+            }
         }
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 
     return $ctx
