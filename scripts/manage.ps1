@@ -454,9 +454,25 @@ function Invoke-EnvCheckAndDeploy {
                     return
                 }
                 if (-not (Confirm-Action "确认通过 winget 安装 Docker Desktop (Docker.DockerDesktop)？")) { return }
-                Write-Log "正在安装 Docker Desktop..." "INFO"
-                winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
-                Write-Log "Docker Desktop 安装完成。请手动启动 Docker Desktop 等待引擎就绪，再重新运行 start.bat。" "WARN"
+                Write-Log "正在通过 winget 下载并安装 Docker Desktop（约 550 MB，请留意 UAC 弹窗）..." "INFO"
+                $prevEap = $ErrorActionPreference
+                $ErrorActionPreference = "Continue"
+                & winget.exe install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+                $wExit = $LASTEXITCODE
+                $ErrorActionPreference = $prevEap
+
+                $ddExe = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+                if ($wExit -eq 0 -and ((Test-Path $ddExe) -or (Get-Command docker.exe -ErrorAction SilentlyContinue))) {
+                    Write-Log "Docker Desktop 已成功安装至: $ddExe" "OK"
+                    if (Test-Path $ddExe) {
+                        Write-Log "正在尝试自动启动 Docker Desktop，请等待托盘图标显示就绪后再重新运行 start.bat。" "INFO"
+                        Start-Process -FilePath $ddExe -ErrorAction SilentlyContinue
+                    }
+                } else {
+                    Write-Log "Docker Desktop 安装未成功 (winget ExitCode=$wExit，且未检测到 $ddExe)。" "ERROR"
+                    Write-Log "常见原因：国内网络访问 winget/Docker 源超时，或取消了 UAC 提权弹窗。" "WARN"
+                    Write-Log "建议：手动下载安装包 https://www.docker.com/products/docker-desktop/ 安装，或改选 [2] 安装 WSL2 + Linux Docker。" "INFO"
+                }
                 return
             } elseif ($choice -eq "2") {
                 $distros = Get-WslDistros
