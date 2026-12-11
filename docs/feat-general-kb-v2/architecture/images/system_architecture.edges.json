@@ -6,7 +6,7 @@
     "socketTo": "left",
     "arrow": true,
     "style": "orthogonal",
-    "label": "SSE 流式问诊",
+    "label": "SSE 双源问答",
     "dashed": false,
     "color": "#38bdf8",
     "flow": true
@@ -18,7 +18,7 @@
     "socketTo": "left",
     "arrow": true,
     "style": "orthogonal",
-    "label": "管理后台 API",
+    "label": "热配置与运维",
     "dashed": false,
     "color": "#22d3ee",
     "flow": true
@@ -42,21 +42,9 @@
     "socketTo": "top",
     "arrow": true,
     "style": "orthogonal",
-    "label": "MCP检索与鉴权",
+    "label": "MCP检索·鉴权·热配置",
     "dashed": false,
     "color": "#10b981",
-    "flow": true
-  },
-  {
-    "from": "card-kb-server",
-    "to": "card-sqlite",
-    "socketFrom": "bottom",
-    "socketTo": "top",
-    "arrow": true,
-    "style": "orthogonal",
-    "label": "auth.db 独占",
-    "dashed": false,
-    "color": "#fbbf24",
     "flow": true
   },
   {
@@ -72,15 +60,27 @@
     "flow": true
   },
   {
+    "from": "card-kb-agent",
+    "to": "card-searxng",
+    "socketFrom": "right",
+    "socketTo": "left",
+    "arrow": true,
+    "style": "orthogonal",
+    "label": "Web + 1跳正文",
+    "dashed": false,
+    "color": "#f43f5e",
+    "flow": true
+  },
+  {
     "from": "card-kb-server",
     "to": "card-infinity",
     "socketFrom": "bottom",
     "socketTo": "bottom",
     "arrow": true,
     "style": "orthogonal",
-    "label": "向量化与重排",
+    "label": "向量化与精排",
     "dashed": false,
-    "color": "#f59e0b",
+    "color": "#818cf8",
     "flow": true
   },
   {
@@ -120,20 +120,32 @@
     "flow": true
   },
   {
+    "from": "card-kb-server",
+    "to": "card-sqlite",
+    "socketFrom": "bottom",
+    "socketTo": "top",
+    "arrow": true,
+    "style": "orthogonal",
+    "label": "配置与鉴权库",
+    "dashed": false,
+    "color": "#fbbf24",
+    "flow": true
+  },
+  {
     "from": "card-kb-agent",
     "to": "card-sqlite",
     "socketFrom": "bottom",
     "socketTo": "top",
     "arrow": true,
     "style": "orthogonal",
-    "label": "chat.db 独占",
+    "label": "agent_chat.db",
     "dashed": false,
     "color": "#3b82f6",
     "flow": true
   },
   {
     "from": "card-kb-ingest",
-    "to": "card-raw-docs",
+    "to": "card-assets",
     "socketFrom": "bottom",
     "socketTo": "top",
     "arrow": true,
