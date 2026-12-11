@@ -100,22 +100,18 @@ class SystemConfig(BaseModel):
         default="回答基于本地知识库生成，仅供辅助参考。",
         description="页面底部免责声明",
     )
-    icon_base64: str = Field(
-        default=DEFAULT_SYSTEM_ICON_DATA_URL,
-        description="系统品牌图标（Base64 Data URL，存数据库热生效）",
-    )
 
-    @field_validator("icon_base64", mode="before")
-    @classmethod
-    def _validate_icon_base64(cls, v: Any) -> str:
-        if v is None or str(v).strip() == "":
-            return DEFAULT_SYSTEM_ICON_DATA_URL
-        val = str(v).strip()
-        if not val.startswith(_ALLOWED_ICON_PREFIXES):
-            raise ValueError("系统图标仅支持 PNG / JPG / WebP / SVG / ICO 的 Base64 Data URL")
-        if len(val) > MAX_ICON_DATA_URL_LEN:
-            raise ValueError("系统图标体积过大，请控制在 250KB 以内")
-        return val
+
+def validate_icon_data_uri(v: Any) -> str:
+    """Validate and normalize a system icon Base64 Data URL for app_system_assets."""
+    if v is None or str(v).strip() == "":
+        return DEFAULT_SYSTEM_ICON_DATA_URL
+    val = str(v).strip()
+    if not val.startswith(_ALLOWED_ICON_PREFIXES):
+        raise ValueError("系统图标仅支持 PNG / JPG / WebP / SVG / ICO 的 Base64 Data URL")
+    if len(val) > MAX_ICON_DATA_URL_LEN:
+        raise ValueError("系统图标体积过大，请控制在 250KB 以内")
+    return val
 
 
 # ---------- 2. ServerConfig (config/kb_server.yaml) ----------

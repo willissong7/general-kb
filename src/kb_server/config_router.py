@@ -55,6 +55,10 @@ class ImportConfigRequest(BaseModel):
     jieba_dict_text: Optional[str] = None
 
 
+class UpdateIconRequest(BaseModel):
+    icon_base64: str = ""
+
+
 class ServerConfigRuntime:
     """In-memory hot-reloadable configuration holder for kb-server."""
 
@@ -149,14 +153,34 @@ def create_config_router(runtime: ServerConfigRuntime) -> APIRouter:
         snap = runtime.snapshot
         if snap is None:
             raise HTTPException(status_code=503, detail="配置尚未就绪")
+        site_icon = await runtime.store.get_asset("site_icon") if runtime.store else ""
         if since_version is not None and since_version == snap.version:
-            return {"changed": False, "version": snap.version}
+            return {"changed": False, "version": snap.version, "site_icon": site_icon}
         return {
             "changed": True,
             "version": snap.version,
             "updated_at": snap.updated_at,
             "config": snap.config.model_dump(mode="json"),
+            "site_icon": site_icon,
         }
+
+    @router.put("/api/admin/icon")
+    async def api_admin_update_icon(
+        req: UpdateIconRequest,
+        admin: dict[str, Any] = Depends(require_admin),
+    ) -> dict[str, Any]:
+        """Update or reset standalone site icon in app_system_assets (single row, no config history bloat)."""
+        store = _require_store()
+        try:
+            saved_uri = await store.set_asset(
+                "site_icon",
+                req.icon_base64,
+                updated_by=str(admin.get("username", "admin")),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        asyncio.create_task(_notify_agent_reload())
+        return {"status": "ok", "icon_base64": saved_uri}
 
     @router.get("/api/admin/config")
     async def api_admin_get_config(

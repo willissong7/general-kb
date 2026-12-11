@@ -190,10 +190,12 @@ async def chat_ui_config() -> dict[str, Any]:
     live_sys = _config_mgr.current_system()
     live_agent = _config_mgr.current_agent()
     live_ws = _config_mgr.current_web_search()
+    sys_dict = live_sys.model_dump()
+    sys_dict["icon_base64"] = _config_mgr.site_icon
     return {
         "auth_mode": get_auth_mode(),
         "config_version": _config_mgr.version,
-        "system": live_sys.model_dump(),
+        "system": sys_dict,
         "chat_ui": live_agent.chat_ui.model_dump(),
         "profile_schema": live_agent.profile_schema.model_dump(),
         "web_search": {

@@ -12,9 +12,11 @@ from typing import Any, Optional
 import aiosqlite
 
 from kb_common.app_config import (
+    DEFAULT_SYSTEM_ICON_DATA_URL,
     RetrievalParamsConfig,
     UnifiedDynamicConfig,
     is_masked_secret,
+    validate_icon_data_uri,
 )
 from kb_common.config import Settings
 from kb_common.sql_loader import load_sql
@@ -85,6 +87,7 @@ class ConfigStore:
         await self._conn.executescript(load_sql("ddl/02_app_config.sql"))
         await self._conn.executescript(load_sql("dml/02_app_config_seed.sql"))
         await self._conn.commit()
+        await self._migrate_legacy_icon_asset()
 
         existing = await self.get_state()
         if existing is not None:
@@ -160,6 +163,91 @@ class ConfigStore:
             raise KeyError(f"未知场景预设: {preset_id}")
         cfg = UnifiedDynamicConfig.model_validate_json(row["config_json"])
         return cfg, str(row["jieba_dict_text"] or "")
+
+    async def _migrate_legacy_icon_asset(self) -> None:
+        """One-time migration: extract legacy system.icon_base64 into app_system_assets & strip from history."""
+        conn = self._require_conn()
+        async with conn.execute("SELECT config_json FROM app_config_state WHERE id = 1") as cur:
+            row = await cur.fetchone()
+        if row is not None:
+            try:
+                raw = json.loads(row["config_json"])
+                legacy_icon = (raw.get("system") or {}).pop("icon_base64", None)
+                if legacy_icon:
+                    # Migrate custom icon if app_system_assets still holds default or is empty
+                    async with conn.execute(
+                        "SELECT data_uri FROM app_system_assets WHERE asset_key = 'site_icon'"
+                    ) as acur:
+                        arow = await acur.fetchone()
+                    if arow is None or not arow["data_uri"] or arow["data_uri"] == DEFAULT_SYSTEM_ICON_DATA_URL:
+                        await conn.execute(
+                            """
+                            INSERT INTO app_system_assets (asset_key, data_uri, updated_by, updated_at)
+                            VALUES ('site_icon', ?, 'legacy_migration', ?)
+                            ON CONFLICT(asset_key) DO UPDATE SET data_uri=excluded.data_uri, updated_at=excluded.updated_at
+                            """,
+                            (validate_icon_data_uri(legacy_icon), _utc_now_iso()),
+                        )
+                    await conn.execute(
+                        "UPDATE app_config_state SET config_json = ? WHERE id = 1",
+                        (json.dumps(raw, ensure_ascii=False),),
+                    )
+            except Exception:
+                pass
+
+        # Strip legacy icon_base64 from all history snapshots to reclaim space
+        async with conn.execute("SELECT version, config_json FROM app_config_history") as cur:
+            hrows = await cur.fetchall()
+        for hr in hrows:
+            if '"icon_base64"' in (hr["config_json"] or ""):
+                try:
+                    d = json.loads(hr["config_json"])
+                    if isinstance(d.get("system"), dict) and "icon_base64" in d["system"]:
+                        d["system"].pop("icon_base64", None)
+                        await conn.execute(
+                            "UPDATE app_config_history SET config_json = ? WHERE version = ?",
+                            (json.dumps(d, ensure_ascii=False), hr["version"]),
+                        )
+                except Exception:
+                    pass
+        await conn.commit()
+
+    async def get_asset(self, asset_key: str = "site_icon") -> str:
+        """Read a single standalone media asset (e.g. site_icon) from app_system_assets."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT data_uri FROM app_system_assets WHERE asset_key = ?",
+            (asset_key,),
+        ) as cur:
+            row = await cur.fetchone()
+        if row is not None and row["data_uri"]:
+            return str(row["data_uri"])
+        return DEFAULT_SYSTEM_ICON_DATA_URL if asset_key == "site_icon" else ""
+
+    async def set_asset(
+        self,
+        asset_key: str,
+        data_uri: str,
+        *,
+        updated_by: str = "admin",
+    ) -> str:
+        """Store or reset a single standalone media asset without duplicating into config history."""
+        conn = self._require_conn()
+        clean_uri = validate_icon_data_uri(data_uri) if asset_key == "site_icon" else data_uri
+        now = _utc_now_iso()
+        await conn.execute(
+            """
+            INSERT INTO app_system_assets (asset_key, data_uri, updated_by, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(asset_key) DO UPDATE SET
+                data_uri = excluded.data_uri,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+            """,
+            (asset_key, clean_uri, updated_by, now),
+        )
+        await conn.commit()
+        return clean_uri
 
     async def close(self) -> None:
         if self._conn is not None:

@@ -774,16 +774,16 @@
               <!-- 系统图标上传 -->
               <div class="flex flex-wrap items-center gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div class="w-14 h-14 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center shrink-0">
-                  <img :src="configForm.system.icon_base64 || uiConfig.system.icon_base64" alt="系统图标" class="w-full h-full object-cover" />
+                  <img :src="uiConfig.system.icon_base64" alt="系统图标" class="w-full h-full object-cover" />
                 </div>
                 <div class="flex-1 min-w-[200px] space-y-1">
                   <div class="font-bold text-slate-800">系统品牌图标</div>
-                  <div class="text-[11px] text-slate-500">上传后自动同步至问答页、管理台与浏览器标签页（支持 PNG / SVG / JPG / WebP，≤ 250KB）。</div>
+                  <div class="text-[11px] text-slate-500">上传即刻生效，自动同步至问答页、管理台与浏览器标签页（支持 PNG / SVG / JPG / WebP，≤ 250KB）。</div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                   <input type="file" x-ref="iconFileInput" class="hidden" accept="image/png,image/svg+xml,image/jpeg,image/webp,image/x-icon" @change="handleIconUpload($event)" />
                   <button type="button" @click="$refs.iconFileInput.click()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold">上传图标</button>
-                  <button type="button" @click="configForm.system.icon_base64 = ''; configDirty = true; showToast('已标记恢复默认图标，点击保存后生效')"
+                  <button type="button" @click="saveSiteIcon('')"
                           class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700">恢复默认</button>
                 </div>
               </div>
@@ -1442,12 +1442,25 @@
           }
           const reader = new FileReader();
           reader.onload = () => {
-            this.configForm.system.icon_base64 = String(reader.result || '');
-            this.configDirty = true;
-            this.showToast('图标已载入，点击保存后立即同步生效');
+            this.saveSiteIcon(String(reader.result || ''));
           };
           reader.readAsDataURL(file);
           e.target.value = '';
+        },
+        async saveSiteIcon(dataUri) {
+          const res = await fetch('/api/admin/icon', {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ icon_base64: dataUri })
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            return this.showToast('更新图标失败: ' + (err.detail || res.status), 'error');
+          }
+          const data = await res.json();
+          this.uiConfig.system.icon_base64 = data.icon_base64;
+          this.applyFavicon(data.icon_base64);
+          this.showToast(dataUri ? '系统图标已保存并立即生效' : '已恢复默认系统图标');
         },
         availableCategories() {
           const set = new Set(this.uiConfig.categories || []);

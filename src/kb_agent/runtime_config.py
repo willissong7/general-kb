@@ -10,6 +10,7 @@ import httpx
 
 from kb_agent.config import AgentSettings
 from kb_common.app_config import (
+    DEFAULT_SYSTEM_ICON_DATA_URL,
     AgentConfig,
     LlmRuntimeConfig,
     SystemConfig,
@@ -37,6 +38,7 @@ class RemoteConfigManager:
         self.ttl_seconds = ttl_seconds
         self._version: int = 0
         self._last_checked: float = 0.0
+        self._site_icon: str = DEFAULT_SYSTEM_ICON_DATA_URL
         self._base_agent_cfg: AgentConfig = get_agent_config()
         self._config: UnifiedDynamicConfig = UnifiedDynamicConfig(
             system=get_system_config(),
@@ -56,6 +58,10 @@ class RemoteConfigManager:
     def version(self) -> int:
         return self._version
 
+    @property
+    def site_icon(self) -> str:
+        return self._site_icon
+
     async def refresh(self, *, force: bool = False) -> UnifiedDynamicConfig:
         """Refresh config from kb-server if TTL expired or forced; never raises."""
         now = time.monotonic()
@@ -71,6 +77,8 @@ class RemoteConfigManager:
                 if resp.status_code != 200:
                     return self._config
                 data = resp.json()
+            if data.get("site_icon"):
+                self._site_icon = str(data["site_icon"])
             if data.get("changed") and isinstance(data.get("config"), dict):
                 self._config = UnifiedDynamicConfig.model_validate(data["config"])
                 self._version = int(data.get("version", self._version))

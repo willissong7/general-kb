@@ -212,10 +212,13 @@ async def api_admin_ui_config() -> dict[str, Any]:
     custom_fields = alias_manager.get_custom_filterable_fields() if qdrant_ok else {}
     live_sys = config_runtime.system_config
     live_srv = config_runtime.server_config
+    sys_dict = live_sys.model_dump()
+    if config_runtime.store is not None:
+        sys_dict["icon_base64"] = await config_runtime.store.get_asset("site_icon")
     return {
         "auth_mode": get_auth_mode(),
         "config_version": config_runtime.version,
-        "system": live_sys.model_dump(),
+        "system": sys_dict,
         "admin_ui": live_srv.admin_ui.model_dump(),
         "default_category": live_srv.taxonomy.default_category,
         "categories": live_srv.taxonomy.all_category_names(),

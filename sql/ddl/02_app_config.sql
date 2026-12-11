@@ -31,3 +31,11 @@ CREATE TABLE IF NOT EXISTS app_config_history (
     updated_by      TEXT    NOT NULL DEFAULT 'admin',
     created_at      TEXT    NOT NULL
 );
+
+-- 系统媒体资产表（图标等大体积资产独立单行存储，全局仅 1 份，绝不随配置历史重复拷贝）
+CREATE TABLE IF NOT EXISTS app_system_assets (
+    asset_key   TEXT PRIMARY KEY,
+    data_uri    TEXT NOT NULL DEFAULT '',
+    updated_by  TEXT NOT NULL DEFAULT 'system_seed',
+    updated_at  TEXT NOT NULL
+);
