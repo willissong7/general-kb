@@ -1,4 +1,5 @@
 # 无 NVIDIA 独显环境专用覆盖配置（由根目录 start.bat 自动按需启用）
+# 仅清除 GPU 设备声明，完整保留 docker-compose.yml 中的 CPU / 内存资源限制
 # 手动使用方式：docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d
 services:
   infinity-models:
@@ -12,10 +13,19 @@ services:
       - "7997"
       - --device
       - cpu
-    deploy: !reset null
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
 
   kb-server:
-    deploy: !reset null
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
 
   kb-ingest:
-    deploy: !reset null
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []

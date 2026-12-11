@@ -7,6 +7,14 @@ services:
       - "6334:6334"
     volumes:
       - ./data/qdrant:/qdrant/storage
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
@@ -36,7 +44,12 @@ services:
       - "7997"
     deploy:
       resources:
+        limits:
+          cpus: "4.0"
+          memory: 6G
         reservations:
+          cpus: "0.5"
+          memory: 1G
           devices:
             - driver: nvidia
               count: 1
@@ -67,7 +80,12 @@ services:
       - ./data/raw_docs:/app/data/raw_docs
     deploy:
       resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
         reservations:
+          cpus: "0.25"
+          memory: 256M
           devices:
             - driver: nvidia
               count: 1
@@ -101,7 +119,12 @@ services:
       - ./data/raw_docs:/app/data/raw_docs
     deploy:
       resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
         reservations:
+          cpus: "0.25"
+          memory: 256M
           devices:
             - driver: nvidia
               count: 1
@@ -161,6 +184,14 @@ services:
     volumes:
       - ./data/agent:/app/data
     command: ["uvicorn", "kb_agent.main:app", "--host", "0.0.0.0", "--port", "8090"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
     depends_on:
       kb-server:
         condition: service_started
