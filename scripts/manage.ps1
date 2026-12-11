@@ -443,7 +443,7 @@ function Invoke-EnvCheckAndDeploy {
         } else {
             Write-Log "未检测到可用的 Docker 运行环境，请选择安装方式：" "WARN"
             Write-Host "  [1] 安装 Docker Desktop for Windows（图形界面、自动内置 Linux 引擎与 GPU 支持，最省心）" -ForegroundColor Cyan
-            Write-Host "  [2] 安装 WSL2 (Ubuntu-24.04) + Linux Docker Engine（轻量、无桌面版授权限制）" -ForegroundColor Cyan
+            Write-Host "  [2] 安装 WSL2 (Ubuntu) + Linux Docker Engine（轻量、无桌面版授权限制）" -ForegroundColor Cyan
             Write-Host "  [N] 暂不安装并返回" -ForegroundColor DarkGray
             $choice = Read-Host "请选择 [1/2/N]（默认 1）"
             if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "1" }
@@ -481,7 +481,7 @@ function Invoke-EnvCheckAndDeploy {
                     if ($AutoApprove) { return }
 
                     Write-Host "  [R] 重试 winget 安装 Docker Desktop" -ForegroundColor Cyan
-                    Write-Host "  [2] 改用 WSL2 (Ubuntu-24.04) + Linux Docker Engine" -ForegroundColor Yellow
+                    Write-Host "  [2] 改用 WSL2 (Ubuntu) + Linux Docker Engine" -ForegroundColor Yellow
                     Write-Host "  [Q] 退出并返回主菜单（也可手动下载 https://www.docker.com/products/docker-desktop/）" -ForegroundColor DarkGray
                     $retryChoice = Read-Host "请选择 [R/2/Q]（默认 R）"
                     $retryKey = "$retryChoice".Trim().ToUpper()
@@ -496,15 +496,61 @@ function Invoke-EnvCheckAndDeploy {
                     }
                 } elseif ($choice -eq "2") {
                     $distros = Get-WslDistros
-                    $targetDistro = if ($distros.Count -gt 0) { $distros[0] } else { "Ubuntu-24.04" }
+                    $targetDistro = if ($distros.Count -gt 0) { $distros[0] } else { "Ubuntu" }
                     if ($distros.Count -eq 0) {
-                        if (-not (Confirm-Action "未检测到 WSL2 发行版，确认执行 'wsl --install -d Ubuntu-24.04'？")) { return }
-                        wsl.exe --install -d Ubuntu-24.04
-                        Write-Log "WSL2 安装已触发。如提示重启电脑，请重启并完成 Ubuntu 初始化后再运行 start.bat。" "WARN"
-                        return
+                        if (-not (Confirm-Action "未检测到 WSL2 发行版，确认执行 'wsl --install -d Ubuntu'？")) { return }
+                        $useWebDownload = $false
+                        while ($true) {
+                            $prevEap = $ErrorActionPreference
+                            $ErrorActionPreference = "Continue"
+                            $env:WSL_UTF8 = "1"
+                            if ($useWebDownload) {
+                                Write-Log "正在执行 wsl --install -d Ubuntu --web-download（绕过应用商店）..." "INFO"
+                                & wsl.exe --install -d Ubuntu --web-download
+                            } else {
+                                Write-Log "正在执行 wsl --install -d Ubuntu..." "INFO"
+                                & wsl.exe --install -d Ubuntu
+                            }
+                            $wslExit = $LASTEXITCODE
+                            $ErrorActionPreference = $prevEap
+
+                            if ($wslExit -eq 0) {
+                                Write-Log "WSL2 (Ubuntu) 安装已触发。如提示重启电脑，请重启并完成 Ubuntu 初始化后再运行 start.bat。" "OK"
+                                return
+                            }
+
+                            Write-Log "WSL2 (Ubuntu) 安装失败 (ExitCode=$wslExit)。" "ERROR"
+                            Write-Log "常见原因：1) 需要管理员权限；2) Microsoft Store 或网络受限；3) 系统尚未开启虚拟化/WSL 组件。" "WARN"
+                            if ($AutoApprove) { return }
+
+                            Write-Host "  [W] 尝试绕过应用商店直连下载 (wsl --install -d Ubuntu --web-download)" -ForegroundColor Cyan
+                            Write-Host "  [1] 改选安装 Docker Desktop" -ForegroundColor Yellow
+                            Write-Host "  [Q] 退出并返回主菜单" -ForegroundColor DarkGray
+                            $wslChoice = Read-Host "请选择 [W/1/Q]（默认 W）"
+                            $wslKey = "$wslChoice".Trim().ToUpper()
+                            if ([string]::IsNullOrWhiteSpace($wslKey) -or $wslKey -eq "W") {
+                                $useWebDownload = $true
+                                continue
+                            } elseif ($wslKey -eq "1") {
+                                $choice = "1"
+                                $skipDesktopConfirm = $false
+                                break
+                            } else {
+                                return
+                            }
+                        }
+                        if ($choice -eq "1") { continue }
                     }
                     if (-not (Confirm-Action "确认在 WSL2 ($targetDistro) 内安装 Linux Docker Engine？")) { return }
-                    wsl.exe -d $targetDistro -u root -- bash -c "curl -fsSL https://get.docker.com | sh && service docker start"
+                    $prevEap = $ErrorActionPreference
+                    $ErrorActionPreference = "Continue"
+                    & wsl.exe -d $targetDistro -u root -- bash -c "curl -fsSL https://get.docker.com | sh && service docker start"
+                    $dkExit = $LASTEXITCODE
+                    $ErrorActionPreference = $prevEap
+                    if ($dkExit -ne 0) {
+                        Write-Log "WSL2 ($targetDistro) 内安装 Linux Docker Engine 失败 (ExitCode=$dkExit)。" "ERROR"
+                        return
+                    }
                     $ctx = Resolve-DockerContext
                     if (-not $ctx.Mode) {
                         Write-Log "WSL2 Docker 安装后未能启动，请检查 Docker 服务状态后重试。" "ERROR"
