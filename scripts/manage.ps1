@@ -457,6 +457,137 @@ function Invoke-ResumableDownload {
     return $false
 }
 
+function Ensure-DockerRegistryMirrors {
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet("desktop", "wsl")][string]$Mode,
+        [string]$WslDistro = "",
+        [switch]$PreStart,
+        [switch]$CheckOnly
+    )
+    $defaultMirrors = @(
+        "https://docker.1ms.run",
+        "https://docker.1panel.live/",
+        "https://registry.cyou",
+        "https://mirror.ccs.tencentyun.com"
+    )
+    $defaultInsecure = @("docker.1ms.run")
+
+    if ($Mode -eq "desktop") {
+        $dockerDir = Join-Path $env:USERPROFILE ".docker"
+        $djPath = Join-Path $dockerDir "daemon.json"
+        $cfg = [ordered]@{}
+        if (Test-Path $djPath) {
+            try {
+                $raw = Get-Content -Path $djPath -Raw -Encoding UTF8
+                if (-not [string]::IsNullOrWhiteSpace($raw)) {
+                    $parsed = $raw | ConvertFrom-Json
+                    foreach ($prop in $parsed.PSObject.Properties) {
+                        $cfg[$prop.Name] = $prop.Value
+                    }
+                }
+            } catch {
+                Write-Log "解析现有 $djPath 失败，将跳过自动修改以免覆盖原配置: $($_.Exception.Message)" "WARN"
+                return
+            }
+        }
+
+        if ($cfg.Contains("registry-mirrors") -and $cfg["registry-mirrors"] -and (@($cfg["registry-mirrors"]).Count -gt 0)) {
+            Write-Log "Docker Desktop 国内镜像源已配置 ($(@($cfg['registry-mirrors']).Count) 个)" "OK"
+            return
+        }
+        if ($CheckOnly) {
+            Write-Log "Docker Desktop 尚未配置国内镜像源（执行一键部署时将自动写入）" "WARN"
+            return
+        }
+
+        if (-not (Test-Path $dockerDir)) { New-Item -ItemType Directory -Path $dockerDir -Force | Out-Null }
+        $cfg["registry-mirrors"] = $defaultMirrors
+        $existingInsecure = if ($cfg.Contains("insecure-registries") -and $cfg["insecure-registries"]) { @($cfg["insecure-registries"]) } else { @() }
+        foreach ($ir in $defaultInsecure) {
+            if ($existingInsecure -notcontains $ir) { $existingInsecure += $ir }
+        }
+        $cfg["insecure-registries"] = @($existingInsecure)
+
+        $jsonText = ($cfg | ConvertTo-Json -Depth 10) + "`n"
+        # Docker daemon.json 必须使用无 BOM UTF-8，否则 Go JSON 解析器会报错
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($djPath, $jsonText, $utf8NoBom)
+
+        if ($PreStart) {
+            Write-Log "已预先写入 Docker Desktop 国内镜像源 ($($defaultMirrors.Count) 个) -> $djPath" "OK"
+        } else {
+            Write-Log "已写入 Docker Desktop 国内镜像源 ($($defaultMirrors.Count) 个) -> $djPath" "OK"
+            Write-Log "提示：若拉取镜像超时，请右键任务栏 Docker 图标点击 Restart Docker Desktop 使新镜像源生效。" "WARN"
+        }
+        return
+    }
+
+    if ($Mode -eq "wsl" -and -not [string]::IsNullOrWhiteSpace($WslDistro)) {
+        $checkFlag = if ($CheckOnly) { "1" } else { "0" }
+        $pyCode = @'
+import json, os, sys
+p = "/etc/docker/daemon.json"
+check_only = sys.argv[1] == "1"
+mirrors = ["https://docker.1ms.run", "https://docker.1panel.live/", "https://registry.cyou", "https://mirror.ccs.tencentyun.com"]
+insecure = ["docker.1ms.run"]
+data = {}
+if os.path.exists(p):
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            txt = f.read().strip()
+            if txt:
+                data = json.loads(txt)
+    except Exception as e:
+        print(f"PARSE_ERR:{e}")
+        sys.exit(0)
+existing = data.get("registry-mirrors")
+if isinstance(existing, list) and len(existing) > 0:
+    print(f"ALREADY_SET:{len(existing)}")
+    sys.exit(0)
+if check_only:
+    print("NOT_SET")
+    sys.exit(0)
+data["registry-mirrors"] = mirrors
+cur_insec = data.get("insecure-registries") if isinstance(data.get("insecure-registries"), list) else []
+for x in insecure:
+    if x not in cur_insec:
+        cur_insec.append(x)
+data["insecure-registries"] = cur_insec
+os.makedirs("/etc/docker", exist_ok=True)
+with open(p, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+print("UPDATED")
+'@
+        $pyB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($pyCode))
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $env:WSL_UTF8 = "1"
+        $out = (& wsl.exe -d $WslDistro -u root -- bash -c "echo '$pyB64' | base64 -d | python3 - $checkFlag" 2>$null | Out-String).Trim()
+        $wExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+
+        if ($wExit -ne 0) {
+            Write-Log "检查 WSL2 ($WslDistro) Docker 镜像源失败（已跳过，不影响继续部署）。" "WARN"
+            return
+        }
+        if ($out -match "^ALREADY_SET:(\d+)") {
+            Write-Log "WSL2 ($WslDistro) Docker 国内镜像源已配置 ($($Matches[1]) 个)" "OK"
+        } elseif ($out -eq "NOT_SET") {
+            Write-Log "WSL2 ($WslDistro) Docker 尚未配置国内镜像源（执行一键部署时将自动写入）" "WARN"
+        } elseif ($out -eq "UPDATED") {
+            Write-Log "已写入 WSL2 ($WslDistro) Docker 国内镜像源，正在重启 Docker 引擎使其生效..." "INFO"
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            & wsl.exe -d $WslDistro -u root -- service docker restart *> $null
+            $ErrorActionPreference = $prevEap
+            Write-Log "WSL2 ($WslDistro) Docker 国内镜像源已生效" "OK"
+        } elseif ($out -match "^PARSE_ERR:(.+)") {
+            Write-Log "解析 WSL2 /etc/docker/daemon.json 失败，已跳过自动修改: $($Matches[1])" "WARN"
+        }
+    }
+}
+
 # ==============================================================================
 # 业务动作实现
 # ==============================================================================
@@ -555,6 +686,7 @@ function Invoke-EnvCheckAndDeploy {
 
                     if ($installOk) {
                         Write-Log "Docker Desktop 已成功安装至: $ddExe" "OK"
+                        Ensure-DockerRegistryMirrors -Mode "desktop" -PreStart
                         if (Test-Path $ddExe) {
                             Write-Log "正在尝试自动启动 Docker Desktop，请等待托盘图标显示就绪后再重新运行 start.bat。" "INFO"
                             Start-Process -FilePath $ddExe -ErrorAction SilentlyContinue
@@ -676,6 +808,7 @@ function Invoke-EnvCheckAndDeploy {
             $MissingItems += "docker compose v2"
             if (-not $CheckOnlyMode) { return }
         }
+        Ensure-DockerRegistryMirrors -Mode $ctx.Mode -WslDistro $ctx.WslDistro -CheckOnly:$CheckOnlyMode
     }
 
     # [3/9] GPU / CPU 模式
