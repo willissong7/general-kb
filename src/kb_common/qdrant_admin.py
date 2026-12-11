@@ -240,12 +240,15 @@ class QdrantAliasManager:
             )
             for pt in points:
                 p = pt.payload or {}
-                doc_id = str(p.get("doc_id", ""))
+                raw_doc_id = str(p.get("doc_id") or "").strip()
+                fname = str(p.get("file_name") or "").strip()
+                src = str(p.get("source") or "").strip()
+                doc_id = raw_doc_id if (raw_doc_id and raw_doc_id != "None") else (fname or src)
                 if not doc_id:
                     continue
                 entry = grouped[doc_id]
-                entry["source"] = str(p.get("source", ""))
-                entry["file_name"] = str(p.get("file_name", ""))
+                entry["source"] = src
+                entry["file_name"] = fname
                 entry["doc_type"] = str(p.get("doc_type", ""))
                 entry["count"] += 1
                 cat = str(p.get("category") or self.default_category)

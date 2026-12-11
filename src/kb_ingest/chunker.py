@@ -10,7 +10,7 @@ from typing import Any, Optional
 import uuid
 
 from llama_index.core.node_parser import SentenceSplitter
-from llama_index.core.schema import TextNode
+from llama_index.core.schema import NodeRelationship, RelatedNodeInfo, TextNode
 
 from kb_common.app_config import CustomTaggerRule, TaxonomyConfig, get_server_config
 from kb_ingest.parser import ParsedBlock, compute_file_doc_id, parse_document
@@ -190,6 +190,9 @@ def build_parent_child_nodes(
                         id_=node_id,
                         text=child_full,
                         metadata=metadata,
+                        relationships={
+                            NodeRelationship.SOURCE: RelatedNodeInfo(node_id=doc_id),
+                        },
                         excluded_embed_metadata_keys=list(metadata.keys()),
                         excluded_llm_metadata_keys=list(metadata.keys()),
                     )
