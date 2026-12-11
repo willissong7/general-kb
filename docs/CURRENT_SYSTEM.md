@@ -24,4 +24,5 @@
 | **部署运维** | [跨平台部署与运维手册 (`deployment.md`)](./feat-general-kb-v2/guides/deployment.md) | 4+2 服务部署、模型选型、WSL2 显存与 SearXNG 排障 |
 | **使用与接入** | [产品使用与多端 MCP 接入指南 (`user_guide.md`)](./feat-general-kb-v2/guides/user_guide.md) | 双端操作教程、`/admin` 热配置与多端 MCP 接入配置 |
 | **跨领域示例** | [菜谱领域参考配置 (`examples/cooking/`)](./feat-general-kb-v2/examples/cooking/system.yaml) | 非育儿行业零代码配置参考 |
+| **外部网关接入协议** | [外部统一网关认证与反代协议 (`feat-gateway-auth/design.md`)](./feat-gateway-auth/architecture/design.md) | 网关无关 Forward-Auth 身份头协议、`AUTH_MODE=local\|gateway`、子路径自适应与防伪设计 |
 | **概念与企业级演进** | [生产级 RAG 概念知识库 (`concepts/README.md`)](./concepts/README.md) | 工业级 RAG 生态全景架构、LLM 网关与文档分块原理 |

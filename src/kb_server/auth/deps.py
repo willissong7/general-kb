@@ -4,6 +4,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, Request
 
+from kb_common.gateway_auth import extract_gateway_user, get_auth_mode
 from kb_server.auth.storage import AuthStorage
 
 ADMIN_COOKIE_NAME = "kb_admin_token"
@@ -36,7 +37,9 @@ def extract_token(request: Request) -> str:
 
 
 async def require_user(request: Request) -> dict[str, Any]:
-    """Authenticate any active user by bearer token or cookie."""
+    """Authenticate any active user via external gateway headers or local auth.db token."""
+    if get_auth_mode() == "gateway":
+        return extract_gateway_user(request)
     token = extract_token(request)
     if not token:
         raise HTTPException(status_code=401, detail="请先登录")

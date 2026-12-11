@@ -85,28 +85,43 @@
 
       <div x-show="authError" x-cloak class="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs" x-text="authError"></div>
 
-      <div class="space-y-3 text-xs">
-        <div>
-          <label class="block text-slate-700 font-medium mb-1">用户名</label>
-          <input type="text" x-model="loginForm.username" @keydown.enter="submitLogin()"
-                 placeholder="输入用户名"
-                 class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+      <template x-if="uiConfig.auth_mode === 'gateway'">
+        <div class="space-y-3 text-center text-xs text-slate-600">
+          <div class="px-3 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 leading-relaxed"
+               x-text="authError || '当前已启用外部统一网关认证，请通过统一网关入口登录访问。'"></div>
+          <button type="button" @click="location.reload()"
+                  class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition">
+            重新校验网关会话
+          </button>
         </div>
-        <div>
-          <label class="block text-slate-700 font-medium mb-1">密码</label>
-          <input type="password" x-model="loginForm.password" @keydown.enter="submitLogin()"
-                 placeholder="输入密码"
-                 class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
-        </div>
-      </div>
+      </template>
 
-      <button type="button" @click="submitLogin()" :disabled="authBusy"
-              class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold shadow-xs transition">
-        <span x-text="authBusy ? '登录中...' : '登录'"></span>
-      </button>
-      <div class="text-center text-[11px] text-slate-400">
-        初始账号首次登录时将引导修改密码，保障个人数据隐私隔离
-      </div>
+      <template x-if="uiConfig.auth_mode !== 'gateway'">
+        <div class="space-y-4">
+          <div class="space-y-3 text-xs">
+            <div>
+              <label class="block text-slate-700 font-medium mb-1">用户名</label>
+              <input type="text" x-model="loginForm.username" @keydown.enter="submitLogin()"
+                     placeholder="输入用户名"
+                     class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+            </div>
+            <div>
+              <label class="block text-slate-700 font-medium mb-1">密码</label>
+              <input type="password" x-model="loginForm.password" @keydown.enter="submitLogin()"
+                     placeholder="输入密码"
+                     class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+            </div>
+          </div>
+
+          <button type="button" @click="submitLogin()" :disabled="authBusy"
+                  class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold shadow-xs transition">
+            <span x-text="authBusy ? '登录中...' : '登录'"></span>
+          </button>
+          <div class="text-center text-[11px] text-slate-400">
+            初始账号首次登录时将引导修改密码，保障个人数据隐私隔离
+          </div>
+        </div>
+      </template>
     </div>
   </div>
 
@@ -279,7 +294,7 @@
             <div class="text-[10px] text-slate-400 truncate" x-text="currentUser?.role === 'admin' ? '管理员' : '普通成员'"></div>
           </div>
         </div>
-        <div class="flex items-center gap-1 shrink-0">
+        <div class="flex items-center gap-1 shrink-0" x-show="uiConfig.auth_mode !== 'gateway'">
           <button @click="pwdError=''; pwdForm={old_password:'',new_password:'',confirm_password:''}; changePwdModalOpen=true"
                   title="修改密码" class="px-1.5 py-1 rounded-md text-slate-500 hover:text-blue-600 hover:bg-slate-100">改密</button>
           <button @click="logout()" title="退出登录"
@@ -660,6 +675,19 @@
   </div>
 
   <script>
+    (function setupSubpathApiBase() {
+      const apiBase = location.pathname.replace(/\/$/, '');
+      if (apiBase) {
+        const origFetch = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          if (typeof input === 'string' && input.startsWith('/api/')) {
+            return origFetch(apiBase + input, init);
+          }
+          return origFetch(input, init);
+        };
+      }
+    })();
+
     function chatApp() {
       return {
         sidebarOpen: true,
@@ -735,6 +763,7 @@
             const r = await fetch('/api/v1/chat/ui-config');
             if (r.ok) {
               const cfg = await r.json();
+              this.uiConfig.auth_mode = cfg.auth_mode || 'local';
               if (cfg.system) this.uiConfig.system = { ...this.uiConfig.system, ...cfg.system };
               if (cfg.chat_ui) this.uiConfig.chat_ui = { ...this.uiConfig.chat_ui, ...cfg.chat_ui };
               if (cfg.profile_schema) this.uiConfig.profile_schema = { ...this.uiConfig.profile_schema, ...cfg.profile_schema };
@@ -759,6 +788,10 @@
                 await this.loadUserWorkspace();
               }
             } else {
+              const err = await r.json().catch(() => ({}));
+              if (this.uiConfig.auth_mode === 'gateway') {
+                this.authError = err.detail || '网关认证校验未通过，请通过统一网关重新登录';
+              }
               this.currentUser = null;
             }
           } catch {

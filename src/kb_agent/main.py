@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from kb_agent.config import get_agent_settings
 from kb_agent.graph import stream_agent_events
 from kb_agent.runtime_config import RemoteConfigManager
+from kb_common.gateway_auth import extract_gateway_user, get_auth_mode
 from kb_agent.storage import AgentStorage
 from kb_common.app_config import get_agent_config, get_system_config
 
@@ -152,6 +153,8 @@ async def _call_kb_auth(
 
 
 async def _get_authenticated_user(request: Request) -> dict[str, Any]:
+    if get_auth_mode() == "gateway":
+        return extract_gateway_user(request)
     token = _extract_token(request)
     if not token:
         raise HTTPException(status_code=401, detail="请先登录")
@@ -188,6 +191,7 @@ async def chat_ui_config() -> dict[str, Any]:
     live_agent = _config_mgr.current_agent()
     live_ws = _config_mgr.current_web_search()
     return {
+        "auth_mode": get_auth_mode(),
         "config_version": _config_mgr.version,
         "system": live_sys.model_dump(),
         "chat_ui": live_agent.chat_ui.model_dump(),

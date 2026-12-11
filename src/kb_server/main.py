@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from kb_common.app_config import get_server_config, get_system_config
 from kb_common.config import get_settings
 from kb_common.config_store import ConfigStateSnapshot, ConfigStore
+from kb_common.gateway_auth import get_auth_mode
 from kb_common.models import (
     AdminOverview,
     AliasSwitchRequest,
@@ -211,6 +212,7 @@ async def api_admin_ui_config() -> dict[str, Any]:
     live_sys = config_runtime.system_config
     live_srv = config_runtime.server_config
     return {
+        "auth_mode": get_auth_mode(),
         "config_version": config_runtime.version,
         "system": live_sys.model_dump(),
         "admin_ui": live_srv.admin_ui.model_dump(),
