@@ -38,7 +38,6 @@
   [6] 查看服务状态、健康检查与外部 LLM 连通性
   [7] 仅环境预检（只读检查，不动配置与容器）
   [8] 切换认证模式（local 独立登录 / gateway 统一网关）
-  [9] 开启局域网访问（自动提权放行 8088 / 8090 防火墙）
   [0] 退出
 ```
 
@@ -59,7 +58,6 @@
 | `start.bat status` | 查看容器状态、三服务健康接口、当前认证模式与外部 LLM 连通性 |
 | `start.bat check` | 仅环境预检（只读，不改动配置与容器） |
 | `start.bat auth-mode` | 一键切换认证模式（`local` / `gateway`，自动重建 `kb-server` / `kb-agent` 生效） |
-| `start.bat lan` | 开启局域网访问（自动弹出 UAC 放行 Windows 与 WSL2 Hyper-V 防火墙） |
 
 > 数据库建表 DDL 与初始种子 DML 统一存放在 `sql/ddl/` 与 `sql/dml/`，由 `scripts/init_db.py` 及容器启动流程自动幂等执行。
 
@@ -76,7 +74,7 @@
 | 公用 LLM 服务 *(独立部署)* | `http://localhost:8081/v1` | `local-llm-service` OpenAI 兼容接口 |
 | 公用 SearXNG *(独立部署)* | `http://localhost:8082/` | `local-searxng-service` 元搜索引擎 |
 
-> 同局域网手机或其他电脑只需将 `localhost` 替换为宿主机局域网 IP（Windows 下先运行 `start.bat lan` 或在菜单选 `[9]` 放行防火墙）。
+> 同局域网手机或其他电脑只需将 `localhost` 替换为宿主机局域网 IP（需按本机网络环境放行宿主机防火墙对应端口）。
 
 ---
 

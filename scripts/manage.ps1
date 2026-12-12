@@ -2,11 +2,11 @@
 .SYNOPSIS
     General-KB Windows 统一运维入口脚本（导航菜单 + 命令行直达）
 .DESCRIPTION
-    将首次一键部署、服务启动、停止、重启、状态查看、环境预检与局域网防火墙放行
-    统一收敛至单一入口。双击 manage.bat 进入交互式导航菜单，也支持传入 -Action 直达。
+    将首次一键部署、服务启动、停止、重启、重建、状态查看、环境预检与认证模式切换
+    统一收敛至单一入口。双击 start.bat 进入交互式导航菜单，也支持传入 -Action 直达。
     自动兼容 Docker Desktop 与 WSL2 Linux Docker Engine，以及 NVIDIA GPU / 纯 CPU 模式。
 .PARAMETER Action
-    可选操作：menu（默认导航菜单）| deploy | start | stop | restart | status | check | lan
+    可选操作：menu（默认导航菜单）| deploy | start | stop | restart | rebuild | status | check | auth-mode
 .PARAMETER SkipModels
     仅 deploy 生效：跳过 ModelScope 离线下载（改为容器启动时在线拉取）。
 .PARAMETER CpuOnly
@@ -17,7 +17,7 @@
     非交互模式：自动确认依赖安装提示。
 #>
 param(
-    [ValidateSet("menu", "deploy", "start", "stop", "restart", "rebuild", "status", "check", "auth-mode", "lan")]
+    [ValidateSet("menu", "deploy", "start", "stop", "restart", "rebuild", "status", "check", "auth-mode")]
     [string]$Action = "menu",
     [switch]$SkipModels,
     [switch]$CpuOnly,
@@ -1388,74 +1388,6 @@ function Invoke-ShowStatus {
     Show-AccessUrls
 }
 
-function Invoke-LanAccess {
-    $Ports = @(8088, 8090)
-    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-        [Security.Principal.WindowsBuiltInRole]::Administrator
-    )
-    if (-not $isAdmin) {
-        Write-Log "配置 Windows / Hyper-V 防火墙需要管理员权限，正在弹出 UAC 授权窗口..." "WARN"
-        $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Action lan"
-        Start-Process powershell -Verb RunAs -ArgumentList $argList -Wait
-        return
-    }
-
-    Write-Log "============================================================" "STEP"
-    Write-Log "  General-KB 局域网访问放行 (TCP $($Ports -join ', '))" "STEP"
-    Write-Log "============================================================" "STEP"
-
-    $lanIPs = Get-NetIPAddress -AddressFamily IPv4 |
-        Where-Object { $_.InterfaceAlias -notmatch "Loopback|WSL|vEthernet|VMware|xray" -and $_.IPAddress -notmatch "^169\.254" } |
-        Select-Object -ExpandProperty IPAddress
-    $primaryIP = ($lanIPs | Select-Object -First 1)
-    Write-Log "[1/4] 本机局域网 IP: $($lanIPs -join ', ')" "OK"
-
-    Write-Log "[2/4] 配置 Windows Defender 防火墙入站放行 (Profile=Any)..." "INFO"
-    $ruleName = "General-KB LAN Access (8088, 8090)"
-    Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Ports -Profile Any | Out-Null
-    Write-Log "Windows 防火墙规则已生效" "OK"
-
-    Write-Log "[3/4] 配置 WSL2 Hyper-V 防火墙入站规则..." "INFO"
-    if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
-        $hvRuleName = "GeneralKB-WSL2-LAN-Inbound"
-        Get-NetFirewallHyperVRule -Name $hvRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallHyperVRule -ErrorAction SilentlyContinue
-        New-NetFirewallHyperVRule -Name $hvRuleName -DisplayName $ruleName -VMCreatorId "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}" -Direction Inbound -Action Allow -Protocol TCP -LocalPorts ($Ports | ForEach-Object { "$_" }) -Profiles Any | Out-Null
-        Write-Log "Hyper-V 防火墙规则已生效" "OK"
-    } else {
-        Write-Log "当前 Windows 版本无 Hyper-V 防火墙 Cmdlet，跳过" "INFO"
-    }
-
-    Write-Log "[4/4] 检测 WSL2 网络模式（NAT 模式自动补配 portproxy）..." "INFO"
-    $distros = Get-WslDistros
-    $targetDistro = if ($WslDistro) { $WslDistro } elseif ($distros.Count -gt 0) { $distros[0] } else { "" }
-    if ($targetDistro) {
-        try {
-            $wslIpsRaw = (wsl.exe -d $targetDistro -u root -- hostname -I 2>$null)
-            $wslIps = ($wslIpsRaw -split "\s+") | Where-Object { $_ -match "^\d+\.\d+\.\d+\.\d+$" }
-            if ($primaryIP -and ($wslIps -contains $primaryIP)) {
-                Write-Log "WSL2 处于 Mirrored 镜像模式，无需额外 portproxy" "OK"
-            } elseif ($wslIps.Count -gt 0) {
-                $wslNatIp = $wslIps[0]
-                foreach ($p in $Ports) {
-                    netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=$p 2>$null | Out-Null
-                    netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=$p connectaddress=$wslNatIp connectport=$p | Out-Null
-                }
-                Write-Log "已将 0.0.0.0:($($Ports -join ',')) 转发至 WSL2 NAT ($wslNatIp)" "OK"
-            }
-        } catch {}
-    } else {
-        Write-Log "未检测到 WSL2 发行版（Docker Desktop 原生端口映射已就绪）" "INFO"
-    }
-
-    if ($primaryIP) {
-        Write-Host ""
-        Write-Log "局域网内其他设备请访问：" "STEP"
-        Write-Log "  智能问答台 (/chat) : http://${primaryIP}:8090/" "OK"
-        Write-Log "  管理控制台 (/admin): http://${primaryIP}:8088/admin" "OK"
-    }
-}
-
 function Invoke-Dispatch {
     param([string]$Act)
     try {
@@ -1468,7 +1400,6 @@ function Invoke-Dispatch {
             "rebuild"   { Invoke-RebuildServices }
             "status"    { Invoke-ShowStatus }
             "auth-mode" { Invoke-SwitchAuthMode }
-            "lan"       { Invoke-LanAccess }
         }
     } catch {
         Write-Log "执行失败: $($_.Exception.Message)" "ERROR"
@@ -1524,14 +1455,10 @@ while ($true) {
     Write-Host "切换认证模式" -NoNewline -ForegroundColor Magenta
     Write-Host "（local 独立登录 / gateway 统一网关）" -ForegroundColor DarkGray
 
-    Write-Host "  [9] " -NoNewline -ForegroundColor DarkYellow
-    Write-Host "开启局域网访问" -NoNewline -ForegroundColor Yellow
-    Write-Host "（自动提权放行 8088 / 8090 防火墙）" -ForegroundColor DarkGray
-
     Write-Host "  [0] 退出" -ForegroundColor DarkGray
     Write-Host "============================================================" -ForegroundColor Cyan
 
-    $sel = Read-Host "请选择操作 [0-9]"
+    $sel = Read-Host "请选择操作 [0-8]"
     Write-Host ""
     switch ("$sel".Trim()) {
         "1" { Invoke-Dispatch -Act "deploy" }
@@ -1542,9 +1469,8 @@ while ($true) {
         "6" { Invoke-Dispatch -Act "status" }
         "7" { Invoke-Dispatch -Act "check" }
         "8" { Invoke-Dispatch -Act "auth-mode" }
-        "9" { Invoke-Dispatch -Act "lan" }
         "0" { Write-Host "已退出 General-KB 运维工具。" -ForegroundColor DarkGray; exit 0 }
-        default { Write-Host "[WARN] 无效选项，请输入 0~9 之间的数字。" -ForegroundColor Yellow }
+        default { Write-Host "[WARN] 无效选项，请输入 0~8 之间的数字。" -ForegroundColor Yellow }
     }
     Write-Host ""
     Read-Host "按回车键返回主菜单" | Out-Null

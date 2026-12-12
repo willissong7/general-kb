@@ -143,10 +143,9 @@ docker compose logs -f llm-server
 - **WSL2 Mirrored（镜像网络）模式**：Windows 的 **Hyper-V 防火墙**默认丢弃所有发往 WSL2 的非回环入站流量（`DefaultInboundAction=Block`）；
 - **WSL2 NAT 模式 / Docker Desktop**：Windows 防火墙默认拦截外部入站，且 NAT 模式需配置 `netsh portproxy`。
 
-**解决**：运行 `start.bat lan`（或双击 `start.bat` 在菜单选择 `[9] 开启局域网访问`），脚本会自动弹窗申请管理员权限，放行 Windows 防火墙 + Hyper-V 防火墙，并在 NAT 模式下自动补配转发：
-```powershell
-start.bat lan
-```
+**解决**：按本机实际网络模式手动放行对应防火墙入站规则（仅限定局域网网段 `LocalSubnet` 更安全）：
+- **WSL2 Mirrored（镜像网络）模式**：在管理员 PowerShell 中放行 Hyper-V 防火墙入站与 Windows 防火墙 `LocalSubnet` 入站；
+- **Docker Desktop / WSL2 NAT 模式**：在 Windows 防火墙放行 `8088` / `8090` 入站（NAT 模式另需将端口转发至当前 WSL2 内网 IP）。
 放行后，同局域网设备访问 `http://<本机局域网IP>:8090/` 与 `http://<本机局域网IP>:8088/admin` 即可使用。
 
 ### Q6：Windows 任务管理器里看不到高显存，但 `/admin` 监控页显示 12~13 GB？
