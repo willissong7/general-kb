@@ -353,15 +353,45 @@ function New-RandomSecret {
 }
 
 function Test-ExternalLlm {
-    $llmBase = "http://host.docker.internal:8081/v1"
-    $llmKey = ""
-    try {
-        $rt = Invoke-RestMethod -Uri "http://127.0.0.1:8088/api/config/runtime" -TimeoutSec 3
-        if ($rt.config -and $rt.config.llm) {
-            if ($rt.config.llm.base_url) { $llmBase = [string]$rt.config.llm.base_url }
-            if ($rt.config.llm.api_key) { $llmKey = [string]$rt.config.llm.api_key }
+    param(
+        [string]$BaseUrl = "",
+        [string]$ApiKey = ""
+    )
+    $llmBase = "$BaseUrl".Trim()
+    $llmKey = "$ApiKey".Trim()
+
+    # 1. 若调用方未显式传入，优先查运行中的 kb-server，其次直接读本地 app_config.db（不依赖 8088 启动）
+    if ([string]::IsNullOrWhiteSpace($llmBase)) {
+        try {
+            $rt = Invoke-RestMethod -Uri "http://127.0.0.1:8088/api/config/runtime" -TimeoutSec 3
+            if ($rt.config -and $rt.config.llm) {
+                if ($rt.config.llm.base_url) { $llmBase = [string]$rt.config.llm.base_url }
+                if ($rt.config.llm.api_key)  { $llmKey = [string]$rt.config.llm.api_key }
+            }
+        } catch {}
+    }
+
+    if ([string]::IsNullOrWhiteSpace($llmBase)) {
+        $cfgDb = Join-Path $RepoRoot "data\server\app_config.db"
+        $py = Find-WorkingPython
+        if ((Test-Path $cfgDb) -and $py) {
+            try {
+                $prevEap = $ErrorActionPreference
+                $ErrorActionPreference = "Continue"
+                $jsonOut = (& $py.Exe -c "import json,sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=c.execute('SELECT config_json FROM app_config_state WHERE id=1').fetchone(); c.close(); d=json.loads(r[0]).get('llm',{}) if r else {}; print(json.dumps({'u':d.get('base_url',''),'k':d.get('api_key','')}))" $cfgDb 2>$null | Out-String).Trim()
+                $ErrorActionPreference = $prevEap
+                if (-not [string]::IsNullOrWhiteSpace($jsonOut)) {
+                    $parsed = $jsonOut | ConvertFrom-Json
+                    if ($parsed.u) { $llmBase = [string]$parsed.u }
+                    if ($parsed.k) { $llmKey = [string]$parsed.k }
+                }
+            } catch {}
         }
-    } catch {}
+    }
+
+    if ([string]::IsNullOrWhiteSpace($llmBase)) {
+        $llmBase = "http://host.docker.internal:8081/v1"
+    }
 
     $probeBase = ($llmBase -replace "host\.docker\.internal", "127.0.0.1").TrimEnd("/")
     $headers = @{}
@@ -1280,7 +1310,7 @@ function Invoke-EnvCheckAndDeploy {
     # [9/9] 健康检查与汇总
     Write-Log "[9/9] 执行服务健康检查与外部 LLM 连通性探测..." "STEP"
     $ok = Wait-ServicesHealthy -MaxWaitSec 180
-    Test-ExternalLlm
+    Test-ExternalLlm -BaseUrl $initLlmUrl -ApiKey $initLlmKey
     if ($ok) {
         Write-Log "General-KB 部署成功！" "OK"
     } else {
