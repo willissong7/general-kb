@@ -45,6 +45,7 @@ class RemoteConfigManager:
             llm=LlmRuntimeConfig(
                 base_url=base_settings.llm_base_url,
                 model_name=base_settings.llm_model_name,
+                api_key=base_settings.llm_api_key,
                 request_timeout=base_settings.request_timeout,
             ),
             profile_schema=self._base_agent_cfg.profile_schema,
@@ -100,10 +101,11 @@ class RemoteConfigManager:
         return self._config.web_search
 
     def current_settings(self) -> AgentSettings:
-        """Return AgentSettings reflecting hot-reloaded LLM base_url/model/timeout."""
+        """Return AgentSettings reflecting hot-reloaded LLM base_url/model/api_key/timeout."""
         return AgentSettings(
             llm_base_url=self._config.llm.base_url or self.base_settings.llm_base_url,
             llm_model_name=self._config.llm.model_name or self.base_settings.llm_model_name,
+            llm_api_key=self._config.llm.api_key or self.base_settings.llm_api_key,
             mcp_server_url=self.base_settings.mcp_server_url,
             agent_db_path=self.base_settings.agent_db_path,
             request_timeout=self._config.llm.request_timeout or self.base_settings.request_timeout,

@@ -442,6 +442,7 @@ class LlmRuntimeConfig(BaseModel):
 
     base_url: str = Field(default="http://host.docker.internal:8081/v1", min_length=1)
     model_name: str = Field(default="Qwen3-8B-Q4_K_M", min_length=1)
+    api_key: str = Field(default="")
     request_timeout: float = Field(default=120.0, ge=10.0, le=600.0)
 
 
@@ -549,6 +550,7 @@ class UnifiedDynamicConfig(BaseModel):
     def masked_dict(self) -> dict[str, Any]:
         """Return JSON-serializable dict with sensitive keys masked for UI display."""
         data = self.model_dump(mode="json")
+        data["llm"]["api_key"] = mask_secret(self.llm.api_key)
         data["web_search"]["api_key"] = mask_secret(self.web_search.api_key)
         return data
 

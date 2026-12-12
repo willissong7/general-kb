@@ -44,6 +44,8 @@ def _preserve_masked_secrets(
     """Keep existing secret values if the UI submitted a masked placeholder."""
     if existing is None:
         return incoming
+    if is_masked_secret(incoming.llm.api_key):
+        incoming.llm.api_key = existing.llm.api_key
     if is_masked_secret(incoming.web_search.api_key):
         incoming.web_search.api_key = existing.web_search.api_key
     return incoming
@@ -101,13 +103,16 @@ class ConfigStore:
             chosen = "general"
             preset_cfg, preset_jieba = await self.get_preset(chosen)
 
-        # Apply explicit runtime env overrides (LLM_BASE_URL / LLM_MODEL_NAME / settings.retrieval) on fresh init
+        # Apply explicit runtime env overrides (LLM_BASE_URL / LLM_MODEL_NAME / LLM_API_KEY) on fresh init
         effective_url = (llm_base_url or os.getenv("LLM_BASE_URL", "")).strip()
         effective_model = (llm_model_name or os.getenv("LLM_MODEL_NAME", "")).strip()
+        effective_key = os.getenv("LLM_API_KEY", "").strip()
         if effective_url:
             preset_cfg.llm.base_url = effective_url
         if effective_model:
             preset_cfg.llm.model_name = effective_model
+        if effective_key:
+            preset_cfg.llm.api_key = effective_key
         if settings is not None:
             preset_cfg.retrieval = RetrievalParamsConfig(
                 default_top_k=settings.default_top_k,
@@ -389,6 +394,7 @@ class ConfigStore:
             raise RuntimeError("ConfigStore not initialized")
         cfg_dict = state.config.model_dump(mode="json")
         if not include_secrets:
+            cfg_dict["llm"]["api_key"] = ""
             cfg_dict["web_search"]["api_key"] = ""
         return {
             "schema_version": "2.1",

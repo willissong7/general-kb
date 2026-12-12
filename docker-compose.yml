@@ -176,7 +176,6 @@ services:
     env_file:
       - .env
     environment:
-      - LLM_BASE_URL=${LLM_BASE_URL:-http://host.docker.internal:8081/v1}
       - MCP_SERVER_URL=http://kb-server:8000/mcp/sse
       - AGENT_DB_PATH=/app/data/agent_chat.db
     extra_hosts:

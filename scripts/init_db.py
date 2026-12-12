@@ -13,6 +13,7 @@ For app_config.db:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -37,7 +38,14 @@ def _exec_sql_file(db_path: Path, sql_file: Path) -> None:
         conn.close()
 
 
-def init_all_databases(data_dir: Path, preset: str) -> None:
+def init_all_databases(
+    data_dir: Path,
+    preset: str,
+    *,
+    llm_base_url: str = "",
+    llm_model_name: str = "",
+    llm_api_key: str = "",
+) -> None:
     preset_key = preset.strip().lower()
     if preset_key not in VALID_PRESETS:
         raise ValueError(f"Unsupported preset '{preset}'. Choose from: {list(VALID_PRESETS)}")
@@ -56,23 +64,40 @@ def init_all_databases(data_dir: Path, preset: str) -> None:
     _exec_sql_file(config_db, SQL_DIR / "dml" / "02_app_config_seed.sql")
     conn = sqlite3.connect(str(config_db))
     try:
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO app_config_state (id, version, config_json, jieba_dict_text, updated_by, updated_at)
-            SELECT 1, 1, config_json, jieba_dict_text, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-            FROM app_config_presets WHERE id = ?
-            """,
-            (f"preset_{preset_key}", preset_key),
-        )
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO app_config_history (version, config_json, jieba_dict_text, change_summary, updated_by, created_at)
-            SELECT 1, config_json, jieba_dict_text, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-            FROM app_config_presets WHERE id = ?
-            """,
-            (f"首次安装从内置预设 ({preset_key}) 复制初始化配置", f"preset_{preset_key}", preset_key),
-        )
-        conn.commit()
+        exists_row = conn.execute("SELECT 1 FROM app_config_state WHERE id = 1").fetchone()
+        if exists_row is None:
+            preset_row = conn.execute(
+                "SELECT config_json, jieba_dict_text FROM app_config_presets WHERE id = ?",
+                (preset_key,),
+            ).fetchone()
+            if preset_row is None:
+                raise RuntimeError(f"内置预设 '{preset_key}' 不存在于 app_config_presets")
+            cfg_obj = json.loads(preset_row[0])
+            jieba_text = preset_row[1] or ""
+
+            llm_obj = cfg_obj.setdefault("llm", {})
+            if llm_base_url.strip():
+                llm_obj["base_url"] = llm_base_url.strip()
+            if llm_model_name.strip():
+                llm_obj["model_name"] = llm_model_name.strip()
+            llm_obj["api_key"] = llm_api_key.strip()
+
+            merged_json = json.dumps(cfg_obj, ensure_ascii=False)
+            conn.execute(
+                """
+                INSERT INTO app_config_state (id, version, config_json, jieba_dict_text, updated_by, updated_at)
+                VALUES (1, 1, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+                """,
+                (merged_json, jieba_text, f"preset_{preset_key}"),
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO app_config_history (version, config_json, jieba_dict_text, change_summary, updated_by, created_at)
+                VALUES (1, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+                """,
+                (merged_json, jieba_text, f"首次安装从内置预设 ({preset_key}) 复制初始化配置", f"preset_{preset_key}"),
+            )
+            conn.commit()
     finally:
         conn.close()
     print(f"[ OK ] app_config.db 初始化完成 (preset={preset_key}) -> {config_db}")
@@ -96,8 +121,17 @@ def main() -> int:
         default=REPO_ROOT / "data",
         help="数据根目录（默认 data/）",
     )
+    parser.add_argument("--llm-base-url", default="", help="首次建库写入的 LLM API 地址（留空采用预设默认值）")
+    parser.add_argument("--llm-model-name", default="", help="首次建库写入的 LLM 模型名称（留空采用预设默认值）")
+    parser.add_argument("--llm-api-key", default="", help="首次建库写入的 LLM API Key（本地模型留空即可）")
     args = parser.parse_args()
-    init_all_databases(args.data_dir, args.preset)
+    init_all_databases(
+        args.data_dir,
+        args.preset,
+        llm_base_url=args.llm_base_url,
+        llm_model_name=args.llm_model_name,
+        llm_api_key=args.llm_api_key,
+    )
     return 0
 
 

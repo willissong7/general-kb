@@ -37,6 +37,7 @@ class UpdateConfigRequest(BaseModel):
 class TestLlmRequest(BaseModel):
     base_url: str = Field(..., min_length=1)
     model_name: str = Field(default="")
+    api_key: str = Field(default="")
 
 
 class TestWebSearchRequest(BaseModel):
@@ -238,10 +239,14 @@ def create_config_router(runtime: ServerConfigRuntime) -> APIRouter:
     ) -> dict[str, Any]:
         base = req.base_url.strip().rstrip("/")
         url = f"{base}/models"
+        effective_key = (req.api_key or "").strip()
+        if is_masked_secret(effective_key) and runtime.snapshot is not None:
+            effective_key = runtime.snapshot.config.llm.api_key
+        headers = {"Authorization": f"Bearer {effective_key}"} if effective_key else {}
         t0 = time.monotonic()
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.get(url)
+                resp = await client.get(url, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
             latency_ms = int((time.monotonic() - t0) * 1000)

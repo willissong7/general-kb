@@ -218,10 +218,18 @@ async def health() -> dict[str, object]:
     kb_ok = False
     async with httpx.AsyncClient(timeout=3.0) as client:
         try:
+            llm_headers = (
+                {"Authorization": f"Bearer {live_settings.llm_api_key}"}
+                if live_settings.llm_api_key
+                else {}
+            )
             llm_root = live_settings.llm_base_url.rstrip("/").removesuffix("/v1")
-            r = await client.get(f"{llm_root}/health")
+            r = await client.get(f"{llm_root}/health", headers=llm_headers)
             if r.status_code != 200:
-                r = await client.get(f"{live_settings.llm_base_url.rstrip('/')}/models")
+                r = await client.get(
+                    f"{live_settings.llm_base_url.rstrip('/')}/models",
+                    headers=llm_headers,
+                )
             llm_ok = r.status_code == 200
         except Exception:
             pass

@@ -353,14 +353,26 @@ function New-RandomSecret {
 }
 
 function Test-ExternalLlm {
-    $envPath = Join-Path $RepoRoot ".env"
-    $llmBase = Get-EnvValue -EnvPath $envPath -Key "LLM_BASE_URL" -Default "http://host.docker.internal:8081/v1"
-    $probeBase = ($llmBase -replace "host\.docker\.internal", "127.0.0.1").TrimEnd("/")
+    $llmBase = "http://host.docker.internal:8081/v1"
+    $llmKey = ""
     try {
-        $null = Invoke-WebRequest -Uri "$probeBase/models" -TimeoutSec 3 -UseBasicParsing
+        $rt = Invoke-RestMethod -Uri "http://127.0.0.1:8088/api/config/runtime" -TimeoutSec 3
+        if ($rt.config -and $rt.config.llm) {
+            if ($rt.config.llm.base_url) { $llmBase = [string]$rt.config.llm.base_url }
+            if ($rt.config.llm.api_key) { $llmKey = [string]$rt.config.llm.api_key }
+        }
+    } catch {}
+
+    $probeBase = ($llmBase -replace "host\.docker\.internal", "127.0.0.1").TrimEnd("/")
+    $headers = @{}
+    if (-not [string]::IsNullOrWhiteSpace($llmKey)) {
+        $headers["Authorization"] = "Bearer $llmKey"
+    }
+    try {
+        $null = Invoke-WebRequest -Uri "$probeBase/models" -Headers $headers -TimeoutSec 5 -UseBasicParsing
         Write-Log "外部 LLM 接口连通正常: $llmBase" "OK"
     } catch {
-        Write-Log "外部 LLM 接口暂未连通 ($llmBase)：如使用本地 LLM 请先启动服务，或在 /admin -> 模型与推理配置 中切换云端 API" "WARN"
+        Write-Log "外部 LLM 接口暂未连通 ($llmBase)：如使用本地 LLM 请先启动服务，或在 /admin -> 模型与检索设置 中检查地址与 API Key" "WARN"
     }
 }
 
@@ -1102,10 +1114,13 @@ function Invoke-EnvCheckAndDeploy {
         return
     }
 
-    # [6/9] .env 配置（认证模式 + 场景预设 + 外部 LLM 引导）
-    Write-Log "[6/9] 检查并生成 .env 配置文件..." "STEP"
+    # [6/9] .env 配置与数据库初始化（认证模式入 .env；预设与 LLM 配置直接写入 app_config.db）
+    Write-Log "[6/9] 检查 .env 配置并初始化数据库..." "STEP"
     $EnvFile = Join-Path $RepoRoot ".env"
     $EnvExample = Join-Path $RepoRoot ".env.example"
+    $initLlmUrl = ""
+    $initLlmModel = ""
+    $initLlmKey = ""
     if (Test-Path $EnvFile) {
         $curAuth = Get-EnvValue -EnvPath $EnvFile -Key "AUTH_MODE" -Default "local"
         Write-Log "已存在 .env 文件（当前 AUTH_MODE=$curAuth），保持现有配置不变（如需切换认证模式请在主菜单选 [8]）" "OK"
@@ -1115,12 +1130,12 @@ function Invoke-EnvCheckAndDeploy {
         if ($AutoApprove) {
             $authMode = "local"
             $presetVal = "general"
-            $llmUrl = "http://host.docker.internal:8081/v1"
-            $llmModel = "Qwen3-8B-Q4_K_M"
-            Write-Log "AutoApprove 已开启，使用默认配置（local / general / $llmUrl / $llmModel）" "INFO"
+            $initLlmUrl = "http://host.docker.internal:8081/v1"
+            $initLlmModel = "Qwen3-8B-Q4_K_M"
+            Write-Log "AutoApprove 已开启，使用默认配置（local / general / $initLlmUrl / $initLlmModel）" "INFO"
         } else {
             Write-Host ""
-            Write-Log "开始交互式配置（直接回车采用默认值，后续均可在 /admin 管理后台或主菜单 [8] 随时修改）：" "INFO"
+            Write-Log "开始交互式配置（直接回车采用默认值，后续均可在 /admin 管理后台随时热修改）：" "INFO"
 
             Write-Host "  认证模式: [1] local 独立登录（默认，直接浏览器访问）  [2] gateway 外部网关统一认证（Forward-Auth）" -ForegroundColor Cyan
             $authChoice = Read-Host "  请选择认证模式 [1/2]（默认 1）"
@@ -1144,18 +1159,23 @@ function Invoke-EnvCheckAndDeploy {
             $presetChoice = Read-Host "  请选择初始知识库预设 [1/2/3]（默认 1）"
             $presetVal = switch ("$presetChoice".Trim()) { "2" { "parenting" } "3" { "tech_docs" } default { "general" } }
 
-            $llmUrl = Read-Host "  请输入外部 OpenAI 兼容 LLM API 地址（默认 http://host.docker.internal:8081/v1）"
-            if ([string]::IsNullOrWhiteSpace($llmUrl)) { $llmUrl = "http://host.docker.internal:8081/v1" }
+            Write-Host ""
+            Write-Host "  LLM 推理服务配置（兼容 OpenAI 标准，将直接写入数据库 app_config.db，支持在 /admin 热修改）：" -ForegroundColor Cyan
+            Write-Host "    常用地址参考：DeepSeek=https://api.deepseek.com/v1 | 阿里云百炼=https://dashscope.aliyuncs.com/compatible-mode/v1" -ForegroundColor DarkGray
+            Write-Host "                  智谱=https://open.bigmodel.cn/api/paas/v4 | 硅基流动=https://api.siliconflow.cn/v1 | 本地直接回车" -ForegroundColor DarkGray
+            $initLlmUrl = Read-Host "  请输入 LLM API 地址（默认 http://host.docker.internal:8081/v1）"
+            if ([string]::IsNullOrWhiteSpace($initLlmUrl)) { $initLlmUrl = "http://host.docker.internal:8081/v1" }
 
-            $llmModel = Read-Host "  请输入 LLM 模型名称（默认 Qwen3-8B-Q4_K_M）"
-            if ([string]::IsNullOrWhiteSpace($llmModel)) { $llmModel = "Qwen3-8B-Q4_K_M" }
+            $initLlmModel = Read-Host "  请输入 LLM 模型名称（默认 Qwen3-8B-Q4_K_M）"
+            if ([string]::IsNullOrWhiteSpace($initLlmModel)) { $initLlmModel = "Qwen3-8B-Q4_K_M" }
+
+            $initLlmKey = Read-Host "  请输入 LLM API Key（本地免鉴权模型直接回车留空；云端 API 填写 sk-...）"
         }
         Set-EnvValue -EnvPath $EnvFile -Key "AUTH_MODE" -Value $authMode
         Set-EnvValue -EnvPath $EnvFile -Key "INIT_PRESET" -Value $presetVal
-        Set-EnvValue -EnvPath $EnvFile -Key "LLM_BASE_URL" -Value "$llmUrl".Trim()
-        Set-EnvValue -EnvPath $EnvFile -Key "LLM_MODEL_NAME" -Value "$llmModel".Trim()
 
-        Write-Log "已生成 .env（AUTH_MODE=$authMode, INIT_PRESET=$presetVal, LLM_BASE_URL=$llmUrl, LLM_MODEL_NAME=$llmModel）" "OK"
+        $keyTag = if ([string]::IsNullOrWhiteSpace($initLlmKey)) { "未设置(本地免Key)" } else { "已填写" }
+        Write-Log "已生成 .env（AUTH_MODE=$authMode, INIT_PRESET=$presetVal）；LLM 配置将写入数据库（url=$initLlmUrl, model=$initLlmModel, api_key=$keyTag）" "OK"
     }
 
     foreach ($sub in @("data\qdrant", "data\models", "data\server", "data\agent", "data\raw_docs")) {
@@ -1163,16 +1183,20 @@ function Invoke-EnvCheckAndDeploy {
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     }
 
-    # 执行独立 DDL / DML SQL 初始化全部 SQLite 库（幂等，已有数据不覆盖）
+    # 执行独立 DDL / DML SQL 初始化全部 SQLite 库（幂等，已有数据不覆盖；首次建库直接写入用户填的 LLM 参数）
     if ($PyInfo) {
         Write-Log "执行 sql/ddl 与 sql/dml 初始化本地 SQLite 数据库（幂等）..." "INFO"
         $initPreset = "general"
         $presetLine = Get-Content -Path $EnvFile -Encoding UTF8 | Where-Object { $_ -match "^\s*INIT_PRESET\s*=" } | Select-Object -First 1
         if ($presetLine -match "=\s*([^\s#]+)") { $initPreset = $Matches[1].Trim() }
+        $initArgs = @((Join-Path $RepoRoot "scripts\init_db.py"), "--preset", $initPreset)
+        if (-not [string]::IsNullOrWhiteSpace($initLlmUrl))   { $initArgs += @("--llm-base-url", "$initLlmUrl".Trim()) }
+        if (-not [string]::IsNullOrWhiteSpace($initLlmModel)) { $initArgs += @("--llm-model-name", "$initLlmModel".Trim()) }
+        if (-not [string]::IsNullOrWhiteSpace($initLlmKey))   { $initArgs += @("--llm-api-key", "$initLlmKey".Trim()) }
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
-            & $PyInfo.Exe (Join-Path $RepoRoot "scripts\init_db.py") --preset $initPreset 2>&1 | ForEach-Object {
+            & $PyInfo.Exe @initArgs 2>&1 | ForEach-Object {
                 $t = $_.ToString()
                 Write-Host $t
                 Add-Content -Path $LogFile -Value $t -Encoding UTF8

@@ -539,9 +539,10 @@ async def stream_agent_events(
     )
     effective_profile = user_profile if user_profile is not None else (baby_profile or {})
 
+    effective_api_key = (settings.llm_api_key or "").strip() or "local-no-key"
     llm = ChatOpenAI(
         base_url=settings.llm_base_url,
-        api_key="local-no-key",
+        api_key=effective_api_key,
         model=settings.llm_model_name,
         temperature=0.2,
         streaming=True,
@@ -549,7 +550,7 @@ async def stream_agent_events(
     )
     rewrite_llm = ChatOpenAI(
         base_url=settings.llm_base_url,
-        api_key="local-no-key",
+        api_key=effective_api_key,
         model=settings.llm_model_name,
         temperature=0.0,
         streaming=False,
