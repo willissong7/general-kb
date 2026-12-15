@@ -6,7 +6,7 @@
     统一收敛至单一入口。双击 start.bat 进入交互式导航菜单，也支持传入 -Action 直达。
     自动兼容 Docker Desktop 与 WSL2 Linux Docker Engine，以及 NVIDIA GPU / 纯 CPU 模式。
 .PARAMETER Action
-    可选操作：menu（默认导航菜单）| deploy | start | stop | restart | rebuild | status | check | auth-mode
+    可选操作：menu（默认导航菜单）| deploy | start | stop | restart | rebuild | status | check | auth-mode | llm-config
 .PARAMETER SkipModels
     仅 deploy 生效：跳过 ModelScope 离线下载（改为容器启动时在线拉取）。
 .PARAMETER CpuOnly
@@ -17,7 +17,7 @@
     非交互模式：自动确认依赖安装提示。
 #>
 param(
-    [ValidateSet("menu", "deploy", "start", "stop", "restart", "rebuild", "status", "check", "auth-mode")]
+    [ValidateSet("menu", "deploy", "start", "stop", "restart", "rebuild", "status", "check", "auth-mode", "llm-config")]
     [string]$Action = "menu",
     [switch]$SkipModels,
     [switch]$CpuOnly,
@@ -1804,6 +1804,226 @@ function Invoke-SwitchAuthMode {
     }
 }
 
+function Invoke-UpdateLlmConfig {
+    Write-Log "更新 General-KB 外部 LLM 推理服务配置（热更新，写入 app_config.db）..." "STEP"
+    $cfgDb = Join-Path $RepoRoot "data\server\app_config.db"
+    if (-not (Test-Path $cfgDb)) {
+        Write-Log "尚未找到配置数据库 ($cfgDb)，请先在主菜单选择 [1] 执行首次一键部署。" "WARN"
+        return
+    }
+
+    $pyInfo = Find-WorkingPython
+    $useWslPy = $false
+    $wslDistroForPy = ""
+    if (-not $pyInfo) {
+        $distros = Get-WslDistros
+        if ($distros.Count -gt 0) {
+            $wslDistroForPy = if ($distros -contains "Ubuntu") { "Ubuntu" } else { $distros[0] }
+            $useWslPy = $true
+        } else {
+            Write-Log "未检测到可用的 Python 3（宿主机与 WSL2 均未就绪），无法读写 app_config.db。也可直接登录 /admin 管理后台修改 LLM 配置。" "ERROR"
+            return
+        }
+    }
+
+    $invokePyHelper = {
+        param([string]$PySource, [string[]]$ExtraArgs)
+        $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes(($PySource -replace "`r`n", "`n")))
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            if ($useWslPy) {
+                $argParts = ($ExtraArgs | ForEach-Object { "'" + ($_ -replace "'", "'\''") + "'" }) -join " "
+                $out = (& wsl.exe -d $wslDistroForPy -u root -- bash -c "echo '$b64' | base64 -d | python3 - $argParts" 2>&1 | ForEach-Object { $_.ToString() }) -join "`n"
+                return @{ ExitCode = $LASTEXITCODE; Output = $out.Trim() }
+            } else {
+                $runner = "import base64, sys; code = base64.b64decode(sys.argv[1]).decode('utf-8'); sys.argv = ['manage_llm.py'] + sys.argv[2:]; exec(compile(code, 'manage_llm.py', 'exec'), {'__name__': '__main__'})"
+                $allArgs = @("-c", $runner, $b64) + $ExtraArgs
+                $out = (& $pyInfo.Exe @allArgs 2>&1 | ForEach-Object { $_.ToString() }) -join "`n"
+                return @{ ExitCode = $LASTEXITCODE; Output = $out.Trim() }
+            }
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+    }
+
+    $dbArgPath = if ($useWslPy) { Convert-ToWslPath $cfgDb } else { $cfgDb }
+
+    $readPy = @'
+import json, sqlite3, sys
+db_path = sys.argv[1]
+conn = sqlite3.connect(db_path, timeout=5.0)
+try:
+    row = conn.execute("SELECT version, config_json FROM app_config_state WHERE id = 1").fetchone()
+    if not row:
+        print("EMPTY_STATE")
+        sys.exit(2)
+    ver, raw = row[0], row[1]
+    cfg = json.loads(raw)
+    llm = cfg.get("llm") or {}
+    out = {
+        "version": int(ver),
+        "base_url": str(llm.get("base_url") or ""),
+        "model_name": str(llm.get("model_name") or ""),
+        "api_key": str(llm.get("api_key") or ""),
+        "request_timeout": float(llm.get("request_timeout") or 120.0),
+    }
+    print(json.dumps(out, ensure_ascii=False))
+finally:
+    conn.close()
+'@
+    $readRes = & $invokePyHelper $readPy @($dbArgPath)
+    if ($readRes.ExitCode -ne 0) {
+        Write-Log "读取当前 LLM 配置失败: $($readRes.Output)" "ERROR"
+        return
+    }
+    try {
+        $cur = $readRes.Output | ConvertFrom-Json
+    } catch {
+        Write-Log "解析当前 LLM 配置失败: $($readRes.Output)" "ERROR"
+        return
+    }
+
+    $maskKey = {
+        param([string]$k)
+        if ([string]::IsNullOrWhiteSpace($k)) { return "未设置(本地免Key)" }
+        if ($k.Length -le 8) { return ("*" * $k.Length) }
+        return ($k.Substring(0, 4) + "****" + $k.Substring($k.Length - 4))
+    }
+
+    Write-Host ""
+    Write-Log "当前 LLM 配置（版本 v$($cur.version)）：" "INFO"
+    Write-Host "    API 地址     : $($cur.base_url)" -ForegroundColor White
+    Write-Host "    模型名称     : $($cur.model_name)" -ForegroundColor White
+    Write-Host "    API Key      : $(& $maskKey $cur.api_key)" -ForegroundColor White
+    Write-Host "    超时秒数     : $($cur.request_timeout)s" -ForegroundColor White
+    Write-Host ""
+    Write-Host "  常用地址参考：DeepSeek=https://api.deepseek.com/v1 | 阿里云百炼=https://dashscope.aliyuncs.com/compatible-mode/v1" -ForegroundColor DarkGray
+    Write-Host "                智谱=https://open.bigmodel.cn/api/paas/v4 | 硅基流动=https://api.siliconflow.cn/v1 | 本地=http://host.docker.internal:8081/v1" -ForegroundColor DarkGray
+    Write-Host "  （直接回车保持当前值不变；API Key 输入 CLEAR 可清空为本地免鉴权）" -ForegroundColor DarkCyan
+    Write-Host ""
+
+    $inUrl = Read-Host "  请输入新的 LLM API 地址 [当前: $($cur.base_url)]"
+    $newUrl = if ([string]::IsNullOrWhiteSpace($inUrl)) { [string]$cur.base_url } else { $inUrl.Trim() }
+
+    $inModel = Read-Host "  请输入新的 LLM 模型名称 [当前: $($cur.model_name)]"
+    $newModel = if ([string]::IsNullOrWhiteSpace($inModel)) { [string]$cur.model_name } else { $inModel.Trim() }
+
+    $inKey = Read-Host "  请输入新的 LLM API Key [当前: $(& $maskKey $cur.api_key)]"
+    if ([string]::IsNullOrWhiteSpace($inKey)) {
+        $newKey = [string]$cur.api_key
+    } elseif ($inKey.Trim().ToUpper() -eq "CLEAR") {
+        $newKey = ""
+    } else {
+        $newKey = $inKey.Trim()
+    }
+
+    $inTimeout = Read-Host "  请输入请求超时秒数 (10~600) [当前: $($cur.request_timeout)]"
+    $newTimeout = [double]$cur.request_timeout
+    if (-not [string]::IsNullOrWhiteSpace($inTimeout)) {
+        $parsedT = 0.0
+        if ([double]::TryParse($inTimeout.Trim(), [ref]$parsedT) -and $parsedT -ge 10.0 -and $parsedT -le 600.0) {
+            $newTimeout = $parsedT
+        } else {
+            Write-Log "超时秒数无效（需在 10~600 之间），保持原值 $($cur.request_timeout)s。" "WARN"
+        }
+    }
+
+    if ($newUrl -eq [string]$cur.base_url -and $newModel -eq [string]$cur.model_name -and $newKey -eq [string]$cur.api_key -and $newTimeout -eq [double]$cur.request_timeout) {
+        Write-Log "LLM 配置未发生变更，已取消更新。" "INFO"
+        return
+    }
+
+    Write-Host ""
+    Write-Log "即将写入的新 LLM 配置：" "INFO"
+    Write-Host "    API 地址     : $newUrl" -ForegroundColor Cyan
+    Write-Host "    模型名称     : $newModel" -ForegroundColor Cyan
+    Write-Host "    API Key      : $(& $maskKey $newKey)" -ForegroundColor Cyan
+    Write-Host "    超时秒数     : ${newTimeout}s" -ForegroundColor Cyan
+    if (-not (Confirm-Action "确认保存并热更新至 app_config.db？")) {
+        Write-Log "已取消更新 LLM 配置。" "INFO"
+        return
+    }
+
+    $payloadJson = (@{
+        base_url        = $newUrl
+        model_name      = $newModel
+        api_key         = $newKey
+        request_timeout = $newTimeout
+    } | ConvertTo-Json -Compress)
+    $payloadB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($payloadJson))
+
+    $writePy = @'
+import base64, json, sqlite3, sys
+from datetime import datetime, timezone
+
+db_path = sys.argv[1]
+patch = json.loads(base64.b64decode(sys.argv[2]).decode("utf-8"))
+now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+conn = sqlite3.connect(db_path, timeout=5.0)
+try:
+    conn.execute("PRAGMA busy_timeout = 5000")
+    row = conn.execute("SELECT version, config_json, jieba_dict_text FROM app_config_state WHERE id = 1").fetchone()
+    if not row:
+        print("EMPTY_STATE")
+        sys.exit(2)
+    old_ver, raw_cfg, jieba_txt = int(row[0]), row[1], row[2] or ""
+    cfg = json.loads(raw_cfg)
+    llm = cfg.setdefault("llm", {})
+    llm["base_url"] = patch["base_url"]
+    llm["model_name"] = patch["model_name"]
+    llm["api_key"] = patch["api_key"]
+    llm["request_timeout"] = float(patch["request_timeout"])
+    new_ver = old_ver + 1
+    new_json = json.dumps(cfg, ensure_ascii=False)
+    summary = f"运维脚本更新 LLM 配置: {llm['base_url']} ({llm['model_name']})"
+    conn.execute(
+        "UPDATE app_config_state SET version = ?, config_json = ?, updated_by = ?, updated_at = ? WHERE id = 1",
+        (new_ver, new_json, "manage_cli", now),
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO app_config_history (version, config_json, jieba_dict_text, change_summary, updated_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (new_ver, new_json, jieba_txt, summary, "manage_cli", now),
+    )
+    conn.execute(
+        "DELETE FROM app_config_history WHERE version NOT IN (SELECT version FROM app_config_history ORDER BY version DESC LIMIT 20)"
+    )
+    conn.commit()
+    print(f"OK:{new_ver}")
+finally:
+    conn.close()
+'@
+    $writeRes = & $invokePyHelper $writePy @($dbArgPath, $payloadB64)
+    if ($writeRes.ExitCode -ne 0 -or $writeRes.Output -notmatch "^OK:(\d+)") {
+        Write-Log "写入 app_config.db 失败: $($writeRes.Output)" "ERROR"
+        return
+    }
+    $newVer = $Matches[1]
+    Write-Log "LLM 配置已写入 app_config.db（版本 v$newVer）！" "OK"
+
+    # 零重启热刷新：通知运行中的 kb-server 失效内存缓存并推送给 kb-agent（不重启任何容器）
+    try {
+        $reloadResp = Invoke-RestMethod -Uri "http://127.0.0.1:8088/internal/reload-config" -Method Post -TimeoutSec 5
+        if ([int]$reloadResp.version -ge [int]$newVer) {
+            Write-Log "已热刷新 kb-server 缓存并同步至 kb-agent（当前生效版本 v$($reloadResp.version)，零重启即时生效）！" "OK"
+        } else {
+            Write-Log "已触发缓存刷新（当前版本 v$($reloadResp.version)），请稍后核对配置状态。" "WARN"
+        }
+    } catch {
+        $statusCode = 0
+        if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
+            $statusCode = [int]$_.Exception.Response.StatusCode
+        }
+        if ($statusCode -eq 404) {
+            Write-Log "当前运行中的 kb-server 镜像尚未包含热刷新接口 (/internal/reload-config)，请执行一次「重新构建并重启」后即可支持永久零重启热更新。" "WARN"
+        } else {
+            Write-Log "kb-server 当前未运行，配置已保存，下次启动容器时自动生效。" "INFO"
+        }
+    }
+    Test-ExternalLlm -BaseUrl $newUrl -ApiKey $newKey
+}
+
 function Invoke-ShowStatus {
     Write-Log "查询 General-KB 运行状态与健康接口..." "STEP"
     $envPath = Join-Path $RepoRoot ".env"
@@ -1846,8 +2066,9 @@ function Invoke-Dispatch {
             "stop"      { Invoke-StopServices }
             "restart"   { Invoke-RestartServices }
             "rebuild"   { Invoke-RebuildServices }
-            "status"    { Invoke-ShowStatus }
-            "auth-mode" { Invoke-SwitchAuthMode }
+            "status"     { Invoke-ShowStatus }
+            "auth-mode"  { Invoke-SwitchAuthMode }
+            "llm-config" { Invoke-UpdateLlmConfig }
         }
     } catch {
         Write-Log "执行失败: $($_.Exception.Message)" "ERROR"
@@ -1903,10 +2124,14 @@ while ($true) {
     Write-Host "切换认证模式" -NoNewline -ForegroundColor Magenta
     Write-Host "（local 独立登录 / gateway 统一网关）" -ForegroundColor DarkGray
 
+    Write-Host "  [9] " -NoNewline -ForegroundColor Cyan
+    Write-Host "更新 LLM 配置" -NoNewline -ForegroundColor Cyan
+    Write-Host "（修改 API 地址 / 模型名 / API Key，热更新生效）" -ForegroundColor DarkGray
+
     Write-Host "  [0] 退出" -ForegroundColor DarkGray
     Write-Host "============================================================" -ForegroundColor Cyan
 
-    $sel = Read-Host "请选择操作 [0-8]"
+    $sel = Read-Host "请选择操作 [0-9]"
     Write-Host ""
     switch ("$sel".Trim()) {
         "1" { Invoke-Dispatch -Act "deploy" }
@@ -1917,8 +2142,9 @@ while ($true) {
         "6" { Invoke-Dispatch -Act "status" }
         "7" { Invoke-Dispatch -Act "check" }
         "8" { Invoke-Dispatch -Act "auth-mode" }
+        "9" { Invoke-Dispatch -Act "llm-config" }
         "0" { Write-Host "已退出 General-KB 运维工具。" -ForegroundColor DarkGray; exit 0 }
-        default { Write-Host "[WARN] 无效选项，请输入 0~8 之间的数字。" -ForegroundColor Yellow }
+        default { Write-Host "[WARN] 无效选项，请输入 0~9 之间的数字。" -ForegroundColor Yellow }
     }
     Write-Host ""
     Read-Host "按回车键返回主菜单" | Out-Null

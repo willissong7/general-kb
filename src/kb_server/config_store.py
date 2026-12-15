@@ -264,6 +264,12 @@ class ConfigStore:
             raise RuntimeError("ConfigStore is not initialized")
         return self._conn
 
+    async def get_version(self) -> int:
+        conn = self._require_conn()
+        async with conn.execute("SELECT version FROM app_config_state WHERE id = 1") as cur:
+            row = await cur.fetchone()
+        return int(row["version"]) if row is not None else 0
+
     async def get_state(self) -> Optional[ConfigStateSnapshot]:
         conn = self._require_conn()
         async with conn.execute(

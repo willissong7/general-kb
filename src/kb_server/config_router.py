@@ -114,6 +114,19 @@ class ServerConfigRuntime:
     def version(self) -> int:
         return self.snapshot.version if self.snapshot is not None else 0
 
+    async def sync_from_db_if_stale(self, *, force: bool = False) -> Optional[ConfigStateSnapshot]:
+        """Refresh in-memory snapshot from SQLite when DB version has advanced (e.g. external CLI update)."""
+        if self.store is None:
+            return self.snapshot
+        if not force and self.snapshot is not None:
+            db_ver = await self.store.get_version()
+            if db_ver == self.snapshot.version:
+                return self.snapshot
+        fresh = await self.store.get_state()
+        if fresh is not None and (force or self.snapshot is None or fresh.version != self.snapshot.version):
+            self.apply_snapshot(fresh)
+        return self.snapshot
+
     def infra_readonly_summary(self) -> dict[str, Any]:
         return {
             "qdrant_url": self.settings.qdrant_url,
@@ -146,12 +159,22 @@ def create_config_router(runtime: ServerConfigRuntime) -> APIRouter:
             raise HTTPException(status_code=503, detail="配置库尚未初始化")
         return runtime.store
 
+    @router.post("/internal/reload-config", include_in_schema=False)
+    async def api_internal_reload_config() -> dict[str, Any]:
+        """Invalidate in-memory config cache by reloading from SQLite and notify kb-agent."""
+        _require_store()
+        snap = await runtime.sync_from_db_if_stale(force=True)
+        if snap is None:
+            raise HTTPException(status_code=503, detail="配置尚未就绪")
+        asyncio.create_task(_notify_agent_reload())
+        return {"status": "ok", "version": snap.version}
+
     @router.get("/api/config/runtime")
     async def api_runtime_config(
         since_version: Optional[int] = Query(default=None),
     ) -> dict[str, Any]:
         """Lightweight internal/runtime config endpoint consumed by kb-agent."""
-        snap = runtime.snapshot
+        snap = await runtime.sync_from_db_if_stale()
         if snap is None:
             raise HTTPException(status_code=503, detail="配置尚未就绪")
         site_icon = await runtime.store.get_asset("site_icon") if runtime.store else ""
