@@ -7,6 +7,7 @@ venv/
 .env
 data/qdrant/
 data/models/
+data/cache/
 data/agent/
 data/server/
 data/raw_docs/*

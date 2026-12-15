@@ -126,8 +126,90 @@ function Test-WslDocker {
     $ErrorActionPreference = "Continue"
     try {
         # 使用显式哨兵输出校验，防止未初始化的 wsl.exe 占位桩打印帮助并返回 ExitCode=0 误判
-        $probe = (& wsl.exe -d $DistroName -u root -- bash -c "command -v docker >/dev/null 2>&1 && (docker info >/dev/null 2>&1 || (service docker start >/dev/null 2>&1 && sleep 2 && docker info >/dev/null 2>&1)) && echo __WSL_DOCKER_OK__" 2>$null) -join "`n"
+        $probe = (& wsl.exe -d $DistroName -u root -- bash -c "command -v docker >/dev/null 2>&1 && (docker info >/dev/null 2>&1 || ((systemctl start docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1) && sleep 2 && docker info >/dev/null 2>&1)) && echo __WSL_DOCKER_OK__" 2>$null) -join "`n"
         return ($LASTEXITCODE -eq 0 -and $probe -match "__WSL_DOCKER_OK__")
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
+function Test-WindowsRebootPending {
+    try {
+        return (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+    } catch {
+        return $false
+    }
+}
+
+function Get-WslVirtualizationStatus {
+    $info = @{
+        HasWslExe           = [bool](Get-Command wsl.exe -ErrorAction SilentlyContinue)
+        StatusText          = ""
+        VirtualizationError = $false
+        CbsRebootPending    = (Test-WindowsRebootPending)
+        BiosVirtEnabled     = $null
+    }
+    try {
+        $cpu = Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop | Select-Object -First 1
+        if ($null -ne $cpu -and $null -ne $cpu.VirtualizationFirmwareEnabled) {
+            $info.BiosVirtEnabled = [bool]$cpu.VirtualizationFirmwareEnabled
+        }
+    } catch {}
+
+    if (-not $info.HasWslExe) { return $info }
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $env:WSL_UTF8 = "1"
+        $raw = & wsl.exe --status 2>&1
+        $text = (($raw | ForEach-Object { ($_.ToString() -replace "`0", "") }) -join "`n").Trim()
+        $info.StatusText = $text
+        if ($text -match "未启用虚拟化|WSL2\s*无法启动|enablevirtualization|virtualization\s+is\s+not\s+enabled|WSL2\s+is\s+not\s+supported|Please enable the Virtual Machine Platform") {
+            $info.VirtualizationError = $true
+        }
+    } catch {
+        $info.StatusText = $_.Exception.Message
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    return $info
+}
+
+function Test-WslDistroReady {
+    param([string]$DistroName)
+    $res = @{
+        Ready  = $false
+        Output = ""
+    }
+    if ([string]::IsNullOrWhiteSpace($DistroName)) { return $res }
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return $res }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $env:WSL_UTF8 = "1"
+        $raw = & wsl.exe -d $DistroName -u root -- sh -c "echo __WSL_DISTRO_READY__" 2>&1
+        $text = (($raw | ForEach-Object { ($_.ToString() -replace "`0", "") }) -join "`n").Trim()
+        $res.Output = $text
+        $res.Ready = ($LASTEXITCODE -eq 0 -and $text -match "__WSL_DISTRO_READY__")
+    } catch {
+        $res.Output = $_.Exception.Message
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    return $res
+}
+
+function Test-WslSupportsNoLaunch {
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return $false }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $env:WSL_UTF8 = "1"
+        $helpText = ((& wsl.exe --help 2>&1 | ForEach-Object { ($_.ToString() -replace "`0", "") }) -join "`n")
+        return ($helpText -match "--no-launch")
     } catch {
         return $false
     } finally {
@@ -247,20 +329,47 @@ function Invoke-DockerCommand {
     $ErrorActionPreference = "Continue"
     $env:COMPOSE_ANSI = "never"
     $env:BUILDKIT_PROGRESS = "plain"
+
+    # 对非 TTY 模式下 Docker Compose 的高频层进度心跳做去重与节流，避免同一层 ID 疯狂刷屏
+    $layerLastText = @{}
+    $layerLastTick = @{}
+    $writeFilteredLine = {
+        param([string]$RawItem)
+        foreach ($subLine in ($RawItem -split "`r?`n")) {
+            $clean = ($subLine -replace "\x1b\[[0-9;]*[a-zA-Z]", "").TrimEnd("`r")
+            $trimmed = $clean.Trim()
+            if ($trimmed.Length -eq 0) { continue }
+
+            if ($trimmed -match "^([0-9a-f]{12})\s+(Waiting|Pulling fs layer|Downloading|Extracting|Verifying Checksum)\b") {
+                $layerId = $Matches[1]
+                $stage = $Matches[2]
+                # 文本完全一致的重复心跳直接丢弃
+                if ($layerLastText.ContainsKey($layerId) -and $layerLastText[$layerId] -eq $trimmed) {
+                    continue
+                }
+                $nowTick = [Environment]::TickCount
+                # Downloading / Extracting 进度变化时，同一层最多每 2 秒输出一条
+                if (($stage -eq "Downloading" -or $stage -eq "Extracting") -and $layerLastTick.ContainsKey($layerId)) {
+                    $elapsedMs = $nowTick - $layerLastTick[$layerId]
+                    if ($elapsedMs -ge 0 -and $elapsedMs -lt 2000) {
+                        continue
+                    }
+                }
+                $layerLastText[$layerId] = $trimmed
+                $layerLastTick[$layerId] = $nowTick
+            }
+
+            [Console]::Write("`r$clean`r`n")
+            Add-Content -Path $LogFile -Value $clean -Encoding UTF8
+        }
+    }
+
     try {
         if ($Ctx.Mode -eq "desktop") {
             Write-Log "执行宿主机命令: $Command" "INFO"
             Push-Location $RepoRoot
             try {
-                Invoke-Expression $Command 2>&1 | ForEach-Object {
-                    foreach ($subLine in ($_.ToString() -split "`r?`n")) {
-                        $clean = ($subLine -replace "\x1b\[[0-9;]*[a-zA-Z]", "").TrimEnd("`r")
-                        if ($clean.Trim().Length -gt 0) {
-                            [Console]::Write("`r$clean`r`n")
-                            Add-Content -Path $LogFile -Value $clean -Encoding UTF8
-                        }
-                    }
-                }
+                Invoke-Expression $Command 2>&1 | ForEach-Object { & $writeFilteredLine $_.ToString() }
                 if ($LASTEXITCODE -ne 0) {
                     throw "Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
                 }
@@ -271,15 +380,7 @@ function Invoke-DockerCommand {
             $wslRepo = Convert-ToWslPath $RepoRoot
             $bashCmd = "cd '$wslRepo' && COMPOSE_ANSI=never BUILDKIT_PROGRESS=plain $Command"
             Write-Log "执行 WSL2 ($($Ctx.WslDistro)) 命令: $Command" "INFO"
-            & wsl.exe -d $Ctx.WslDistro -u root -- bash -c $bashCmd 2>&1 | ForEach-Object {
-                foreach ($subLine in ($_.ToString() -split "`r?`n")) {
-                    $clean = ($subLine -replace "\x1b\[[0-9;]*[a-zA-Z]", "").TrimEnd("`r")
-                    if ($clean.Trim().Length -gt 0) {
-                        [Console]::Write("`r$clean`r`n")
-                        Add-Content -Path $LogFile -Value $clean -Encoding UTF8
-                    }
-                }
-            }
+            & wsl.exe -d $Ctx.WslDistro -u root -- bash -c $bashCmd 2>&1 | ForEach-Object { & $writeFilteredLine $_.ToString() }
             if ($LASTEXITCODE -ne 0) {
                 throw "WSL2 Docker 命令执行失败 (ExitCode=$LASTEXITCODE): $Command"
             }
@@ -573,7 +674,34 @@ function Ensure-WslVirtualMachineFeatures {
     }
 
     if ($missing.Count -eq 0) {
-        Write-Log "Windows 虚拟化组件已就绪 (VirtualMachinePlatform)" "OK"
+        $wslVirt = Get-WslVirtualizationStatus
+        if ($wslVirt.VirtualizationError) {
+            if ($wslVirt.CbsRebootPending) {
+                Write-Log "检测到 Windows 虚拟化组件 (VirtualMachinePlatform) 已开启，但尚未重启生效（系统存在待重启的系统组件变更）！" "WARN"
+                Write-Log "必须先重启 Windows 电脑，WSL2 / Ubuntu / Docker 才能正常运行。请保存当前工作，重启后再运行 start.bat！" "WARN"
+                if (-not $CheckOnly -and -not $AutoApprove) {
+                    if (Confirm-Action "是否现在立即重启电脑？（选 N 稍后手动重启）" -DefaultYes $false) {
+                        Restart-Computer
+                    }
+                }
+                return $false
+            }
+            if ($wslVirt.BiosVirtEnabled -eq $false) {
+                Write-Log "检测到 VirtualMachinePlatform 已启用，但主板 BIOS 硬件虚拟化 (Intel VT-x / AMD SVM) 未开启，WSL2 无法启动！" "ERROR"
+                Write-Log "请重启进入主板 BIOS 开启虚拟化 (SVM / VT-x / Virtualization Technology) 后再运行 start.bat。" "WARN"
+                return $false
+            }
+            $summaryLine = (($wslVirt.StatusText -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 }) | Select-Object -First 2) -join " | "
+            Write-Log "检测到 VirtualMachinePlatform 已标记启用，但 WSL2 仍报告虚拟化未就绪：$summaryLine" "WARN"
+            Write-Log "请先重启电脑使虚拟化生效；若重启后仍报错，请检查 BIOS 虚拟化设置或以管理员执行 wsl --install --no-distribution。" "WARN"
+            if (-not $CheckOnly -and -not $AutoApprove) {
+                if (Confirm-Action "是否现在立即重启电脑？（选 N 稍后手动重启）" -DefaultYes $false) {
+                    Restart-Computer
+                }
+            }
+            return $false
+        }
+        Write-Log "Windows 虚拟化组件与 WSL2 运行环境已就绪 (VirtualMachinePlatform)" "OK"
         return $true
     }
 
@@ -637,10 +765,8 @@ function Ensure-DockerRegistryMirrors {
         [switch]$CheckOnly
     )
     $defaultMirrors = @(
-        "https://docker.1ms.run",
-        "https://docker.1panel.live/",
-        "https://registry.cyou",
-        "https://mirror.ccs.tencentyun.com"
+        "https://docker.m.daocloud.io",
+        "https://docker.1ms.run"
     )
     $defaultInsecure = @("docker.1ms.run")
 
@@ -716,7 +842,7 @@ function Ensure-DockerRegistryMirrors {
 import json, os, sys
 p = "/etc/docker/daemon.json"
 check_only = sys.argv[1] == "1"
-mirrors = ["https://docker.1ms.run", "https://docker.1panel.live/", "https://registry.cyou", "https://mirror.ccs.tencentyun.com"]
+mirrors = ["https://docker.m.daocloud.io", "https://docker.1ms.run"]
 insecure = ["docker.1ms.run"]
 data = {}
 if os.path.exists(p):
@@ -767,11 +893,120 @@ print("UPDATED")
             Write-Log "已写入 WSL2 ($WslDistro) Docker 国内镜像源，正在重启 Docker 引擎使其生效..." "INFO"
             $prevEap = $ErrorActionPreference
             $ErrorActionPreference = "Continue"
-            & wsl.exe -d $WslDistro -u root -- service docker restart *> $null
+            & wsl.exe -d $WslDistro -u root -- bash -c "systemctl restart docker 2>/dev/null || service docker restart" *> $null
             $ErrorActionPreference = $prevEap
             Write-Log "WSL2 ($WslDistro) Docker 国内镜像源已生效" "OK"
         } elseif ($out -match "^PARSE_ERR:(.+)") {
             Write-Log "解析 WSL2 /etc/docker/daemon.json 失败，已跳过自动修改: $($Matches[1])" "WARN"
+        }
+    }
+}
+
+function Ensure-LanGatewayAccess {
+    param(
+        [Parameter(Mandatory = $true)][hashtable]$Ctx,
+        [int[]]$Ports = @(8088, 8090)
+    )
+    $portListStr = ($Ports | ForEach-Object { "$_" }) -join ","
+    $wslConfigChanged = $false
+
+    # 1. WSL2 模式：通过 $env:USERPROFILE\.wslconfig 开启 networkingMode=mirrored（合并写入，不覆盖已有配置）
+    if ($Ctx.Mode -eq "wsl") {
+        $wslCfgPath = Join-Path $env:USERPROFILE ".wslconfig"
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $hasMirrored = $false
+        $rawContent = ""
+        if (Test-Path $wslCfgPath) {
+            $rawContent = Get-Content -Path $wslCfgPath -Raw -Encoding UTF8
+            if ($rawContent -match "(?mi)^\s*networkingMode\s*=\s*mirrored\s*$") {
+                $hasMirrored = $true
+            }
+        }
+
+        if ($hasMirrored) {
+            Write-Log "WSL2 镜像网络模式已配置 (${wslCfgPath}: networkingMode=mirrored)" "OK"
+        } else {
+            if (-not (Test-Path $wslCfgPath) -or [string]::IsNullOrWhiteSpace($rawContent)) {
+                $newContent = "[wsl2]`r`nnetworkingMode=mirrored`r`n"
+            } elseif ($rawContent -match "(?mi)^\s*networkingMode\s*=") {
+                $newContent = [regex]::Replace($rawContent, "(?mi)^\s*networkingMode\s*=.*$", "networkingMode=mirrored")
+            } elseif ($rawContent -match "(?mi)^\s*\[wsl2\]\s*$") {
+                $newContent = [regex]::Replace($rawContent, "(?mi)^(\s*\[wsl2\]\s*\r?\n?)", "`$1networkingMode=mirrored`r`n", 1)
+            } else {
+                $newContent = $rawContent.TrimEnd() + "`r`n`r`n[wsl2]`r`nnetworkingMode=mirrored`r`n"
+            }
+            [System.IO.File]::WriteAllText($wslCfgPath, $newContent, $utf8NoBom)
+            $wslConfigChanged = $true
+            Write-Log "已写入 WSL2 镜像网络配置 (networkingMode=mirrored) -> $wslCfgPath" "OK"
+        }
+    }
+
+    # 2. 检查并放行 Windows 防火墙 + Hyper-V WSL 防火墙入站端口
+    $winRuleName = "General-KB LAN Access ($portListStr)"
+    $hvRuleName = "General-KB WSL LAN Access ($portListStr)"
+    $needWinRule = $true
+    $needHvRule = ($Ctx.Mode -eq "wsl") -and [bool](Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue)
+
+    try {
+        if (Get-NetFirewallRule -DisplayName $winRuleName -ErrorAction SilentlyContinue) {
+            $needWinRule = $false
+        }
+    } catch {}
+    if ($needHvRule) {
+        try {
+            if (Get-NetFirewallHyperVRule -DisplayName $hvRuleName -ErrorAction SilentlyContinue) {
+                $needHvRule = $false
+            }
+        } catch {}
+    }
+
+    if (-not $needWinRule -and -not $needHvRule) {
+        Write-Log "Windows / WSL 入站防火墙规则已放行 (TCP $portListStr)" "OK"
+    } elseif (Confirm-Action "gateway 模式需局域网放行端口 TCP $portListStr，确认以管理员权限添加 Windows / WSL 防火墙入站规则？") {
+        $fwCmds = @()
+        if ($needWinRule) {
+            $fwCmds += "New-NetFirewallRule -DisplayName '$winRuleName' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $portListStr -Profile Any -ErrorAction Stop | Out-Null"
+        }
+        if ($needHvRule) {
+            $fwCmds += "New-NetFirewallHyperVRule -Name 'GeneralKB_WSL_LAN_TCP' -DisplayName '$hvRuleName' -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Direction Inbound -Action Allow -Protocol TCP -LocalPorts $portListStr -ErrorAction SilentlyContinue | Out-Null"
+        }
+        $psCmd = ($fwCmds -join "; ")
+        $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        try {
+            if ($isAdmin) {
+                Invoke-Expression $psCmd
+                $fwExit = 0
+            } else {
+                Write-Log "正在请求管理员权限添加防火墙入站规则（请留意 UAC 弹窗）..." "INFO"
+                $proc = Start-Process -FilePath "powershell.exe" -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $psCmd
+                $fwExit = $proc.ExitCode
+            }
+            if ($fwExit -eq 0) {
+                Write-Log "已放行 Windows / WSL 入站防火墙端口: TCP $portListStr" "OK"
+            } else {
+                Write-Log "添加防火墙规则未成功 (ExitCode=$fwExit)，请以管理员身份手动放行 TCP $portListStr。" "WARN"
+            }
+        } catch {
+            Write-Log "添加防火墙规则失败（可能取消了 UAC 弹窗）: $($_.Exception.Message)" "WARN"
+        }
+    }
+
+    # 3. 若刚写入 .wslconfig，提示立即重启 WSL2 使镜像网络生效
+    if ($wslConfigChanged -and $Ctx.Mode -eq "wsl") {
+        Write-Log ".wslconfig 已更新，必须重启一次 WSL2 (wsl --shutdown) 才能让局域网镜像网络生效。" "WARN"
+        if (Confirm-Action "是否现在自动重启 WSL2 使镜像网络立即生效？（约需 10 秒，容器将自动拉起）") {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            Write-Log "正在重启 WSL2 (wsl --shutdown)..." "INFO"
+            & wsl.exe --shutdown 2>$null
+            Start-Sleep -Seconds 3
+            Write-Log "正在重新唤醒 WSL2 ($($Ctx.WslDistro)) 并启动 Docker 服务..." "INFO"
+            & wsl.exe -d $Ctx.WslDistro -u root -- bash -c "systemctl start docker 2>/dev/null || service docker start" 2>$null
+            Start-Sleep -Seconds 3
+            $ErrorActionPreference = $prevEap
+            Write-Log "WSL2 镜像网络已生效，局域网其他主机现可通过本机局域网 IP 访问 TCP $portListStr。" "OK"
+        } else {
+            Write-Log "已跳过立即重启 WSL2。请稍后手动执行 'wsl --shutdown' 后再从局域网网关访问。" "WARN"
         }
     }
 }
@@ -853,6 +1088,19 @@ function Invoke-EnvCheckAndDeploy {
     } else {
         $MissingItems += "Docker (Docker Desktop 或 WSL2 Linux Docker)"
         if ($CheckOnlyMode) {
+            $wslDistros = Get-WslDistros
+            if ($wslDistros.Count -eq 0) {
+                Write-Log "WSL2 发行版状态: 未安装任何 Linux 发行版（如 Ubuntu）" "WARN"
+            } else {
+                $firstDistro = if ($wslDistros -contains "Ubuntu") { "Ubuntu" } else { $wslDistros[0] }
+                $dProbe = Test-WslDistroReady -DistroName $firstDistro
+                if ($dProbe.Ready) {
+                    Write-Log "WSL2 发行版状态: 已安装并可运行 ($($wslDistros -join ', '))，但内部尚未安装或启动 Docker Engine" "WARN"
+                } else {
+                    $errBrief = (($dProbe.Output -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 }) | Select-Object -First 1)
+                    Write-Log "WSL2 发行版状态: 已注册 ($($wslDistros -join ', '))，但当前无法启动（$errBrief）" "WARN"
+                }
+            }
             Write-Log "未检测到可用的 Docker 环境（Docker Desktop 与 WSL2 Docker 均未就绪）" "ERROR"
         } else {
             Write-Log "未检测到可用的 Docker 运行环境，请选择安装方式：" "WARN"
@@ -945,57 +1193,154 @@ function Invoke-EnvCheckAndDeploy {
                     }
                 } elseif ($choice -eq "2") {
                     $distros = Get-WslDistros
-                    $targetDistro = if ($distros.Count -gt 0) { $distros[0] } else { "Ubuntu" }
+                    $targetDistro = if ($distros -contains "Ubuntu") { "Ubuntu" } elseif ($distros.Count -gt 0) { $distros[0] } else { "Ubuntu" }
                     if ($distros.Count -eq 0) {
-                        if (-not (Confirm-Action "未检测到 WSL2 发行版，确认执行 'wsl --install -d Ubuntu'？")) { return }
+                        if (-not (Confirm-Action "未检测到已安装的 WSL2 发行版，确认执行 'wsl --install -d Ubuntu'？")) { return }
                         $useWebDownload = $false
+                        $supportsNoLaunch = Test-WslSupportsNoLaunch
                         while ($true) {
+                            $installArgs = @("--install", "-d", "Ubuntu")
+                            if ($supportsNoLaunch) { $installArgs += "--no-launch" }
+                            if ($useWebDownload) { $installArgs += "--web-download" }
+
                             $prevEap = $ErrorActionPreference
                             $ErrorActionPreference = "Continue"
                             $env:WSL_UTF8 = "1"
-                            if ($useWebDownload) {
-                                Write-Log "正在执行 wsl --install -d Ubuntu --web-download（绕过应用商店）..." "INFO"
-                                & wsl.exe --install -d Ubuntu --web-download
-                            } else {
-                                Write-Log "正在执行 wsl --install -d Ubuntu..." "INFO"
-                                & wsl.exe --install -d Ubuntu
-                            }
+                            Write-Log "正在执行 wsl $($installArgs -join ' ')..." "INFO"
+                            & wsl.exe @installArgs
                             $wslExit = $LASTEXITCODE
                             $ErrorActionPreference = $prevEap
 
-                            if ($wslExit -eq 0) {
-                                Write-Log "WSL2 (Ubuntu) 安装已触发。如提示重启电脑，请重启并完成 Ubuntu 初始化后再运行 start.bat。" "OK"
+                            # 无论 wsl --install 退出码是否为 0，都必须实测发行版是否真正安装并可运行
+                            $distros = Get-WslDistros
+                            if ($distros.Count -eq 0 -and $wslExit -eq 0) {
+                                $ubuntuApp = Get-Command ubuntu.exe -ErrorAction SilentlyContinue
+                                $postVirt = Get-WslVirtualizationStatus
+                                if ($ubuntuApp -and -not $postVirt.CbsRebootPending -and -not $postVirt.VirtualizationError) {
+                                    Write-Log "检测到 Ubuntu 应用已下载但尚未注册到 WSL，正在执行 ubuntu.exe install --root..." "INFO"
+                                    $prevEap2 = $ErrorActionPreference
+                                    $ErrorActionPreference = "Continue"
+                                    & $ubuntuApp.Source install --root
+                                    $ErrorActionPreference = $prevEap2
+                                    $distros = Get-WslDistros
+                                }
+                            }
+
+                            if ($distros.Count -gt 0) {
+                                $targetDistro = if ($distros -contains "Ubuntu") { "Ubuntu" } else { $distros[0] }
+                                Write-Log "已检测到 WSL 发行版 ($targetDistro) 注册成功，正在验证是否可正常启动..." "INFO"
+                                $probe = Test-WslDistroReady -DistroName $targetDistro
+                                if ($probe.Ready) {
+                                    Write-Log "WSL2 发行版 ($targetDistro) 已安装并验证可正常运行！继续安装 Linux Docker Engine..." "OK"
+                                    break
+                                }
+                                $postVirt = Get-WslVirtualizationStatus
+                                $errBrief = (($probe.Output -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 }) | Select-Object -First 2) -join " | "
+                                if ($postVirt.CbsRebootPending -or $postVirt.VirtualizationError) {
+                                    Write-Log "WSL 发行版 ($targetDistro) 已注册，但系统虚拟化组件尚未生效（必须重启电脑后才能启动）。" "WARN"
+                                    Write-Log "请先重启电脑，重启后再次运行 start.bat 选 [2] 即可直接安装 Docker Engine。" "WARN"
+                                    if (-not $AutoApprove -and (Confirm-Action "是否现在立即重启电脑？（选 N 稍后手动重启）" -DefaultYes $false)) {
+                                        Restart-Computer
+                                    }
+                                    return
+                                }
+                                Write-Log "WSL 发行版 ($targetDistro) 已注册，但当前无法启动（诊断信息: $errBrief）。" "WARN"
+                                Write-Log "请在开始菜单打开 Ubuntu 完成首次初始化（设置用户名与密码），完成后重新运行 start.bat。" "INFO"
                                 return
                             }
 
-                            Write-Log "WSL2 (Ubuntu) 安装失败 (ExitCode=$wslExit)。" "ERROR"
-                            Write-Log "常见原因：1) 需要管理员权限；2) Microsoft Store 或网络受限；3) 系统尚未开启虚拟化/WSL 组件。" "WARN"
+                            # distros 仍为空：精准区分「需要重启」vs「实际未安装/安装失败」
+                            $postVirt = Get-WslVirtualizationStatus
+                            if ($postVirt.CbsRebootPending -or $postVirt.VirtualizationError) {
+                                Write-Log "实测结果：Ubuntu 发行版【尚未安装】！" "WARN"
+                                Write-Log "原因：本次命令仅启用了 Windows 虚拟化/WSL 系统组件，系统存在待重启变更，未进入 Ubuntu 下载步骤。" "WARN"
+                                Write-Log "下一步：请先重启电脑；重启后再运行 start.bat 选择 [2]，脚本才会真正下载安装 Ubuntu 与 Docker。" "WARN"
+                                if (-not $AutoApprove -and (Confirm-Action "是否现在立即重启电脑？（选 N 稍后手动重启）" -DefaultYes $false)) {
+                                    Restart-Computer
+                                }
+                                return
+                            }
+
+                            if ($wslExit -eq 0) {
+                                Write-Log "实测结果：wsl --install 虽然返回 ExitCode=0，但系统仍未检测到任何已安装的 Ubuntu 发行版！" "ERROR"
+                                Write-Log "可能原因：Microsoft Store 下载被阻断/静默失败，或仍在后台准备中。" "WARN"
+                            } else {
+                                Write-Log "WSL2 (Ubuntu) 安装失败 (ExitCode=$wslExit)，且系统未检测到已安装的 Ubuntu 发行版。" "ERROR"
+                                Write-Log "常见原因：1) 需要管理员权限；2) Microsoft Store 或网络受限；3) 系统尚未开启虚拟化/WSL 组件。" "WARN"
+                            }
                             if ($AutoApprove) { return }
 
-                            Write-Host "  [W] 尝试绕过应用商店直连下载 (wsl --install -d Ubuntu --web-download)" -ForegroundColor Cyan
-                            Write-Host "  [1] 改选安装 Docker Desktop" -ForegroundColor Yellow
-                            Write-Host "  [Q] 退出并返回主菜单" -ForegroundColor DarkGray
-                            $wslChoice = Read-Host "请选择 [W/1/Q]（默认 W）"
-                            $wslKey = "$wslChoice".Trim().ToUpper()
-                            if ([string]::IsNullOrWhiteSpace($wslKey) -or $wslKey -eq "W") {
-                                $useWebDownload = $true
-                                continue
-                            } elseif ($wslKey -eq "1") {
-                                $choice = "1"
-                                $skipDesktopConfirm = $false
-                                break
-                            } else {
-                                return
+                            $nextAction = ""
+                            while ($true) {
+                                Write-Host "  [W] 绕过应用商店直连下载 (wsl --install -d Ubuntu --web-download)" -ForegroundColor Cyan
+                                Write-Host "  [R] 重新检测 Ubuntu 是否已安装完成" -ForegroundColor Green
+                                Write-Host "  [1] 改选安装 Docker Desktop" -ForegroundColor Yellow
+                                Write-Host "  [Q] 退出并返回主菜单" -ForegroundColor DarkGray
+                                $wslChoice = Read-Host "请选择 [W/R/1/Q]（默认 W）"
+                                $wslKey = "$wslChoice".Trim().ToUpper()
+                                if ([string]::IsNullOrWhiteSpace($wslKey) -or $wslKey -eq "W") {
+                                    $useWebDownload = $true
+                                    $nextAction = "retry"
+                                    break
+                                } elseif ($wslKey -eq "R") {
+                                    $recheck = Get-WslDistros
+                                    if ($recheck.Count -gt 0) {
+                                        $targetDistro = if ($recheck -contains "Ubuntu") { "Ubuntu" } else { $recheck[0] }
+                                        $reProbe = Test-WslDistroReady -DistroName $targetDistro
+                                        if ($reProbe.Ready) {
+                                            Write-Log "重新检测通过：WSL2 发行版 ($targetDistro) 已安装并可正常运行！" "OK"
+                                            $nextAction = "ready"
+                                            break
+                                        }
+                                        $reErr = (($reProbe.Output -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 }) | Select-Object -First 2) -join " | "
+                                        Write-Log "已检测到 $targetDistro 注册，但仍无法启动（$reErr）。请先重启电脑或完成 Ubuntu 初始化。" "WARN"
+                                        return
+                                    }
+                                    Write-Log "重新检测结果：仍未发现任何已安装的 WSL 发行版。" "WARN"
+                                } elseif ($wslKey -eq "1") {
+                                    $choice = "1"
+                                    $skipDesktopConfirm = $false
+                                    $nextAction = "desktop"
+                                    break
+                                } else {
+                                    return
+                                }
                             }
+                            if ($nextAction -eq "ready" -or $nextAction -eq "desktop") { break }
                         }
                         if ($choice -eq "1") { continue }
+                    } else {
+                        Write-Log "检测到已注册 WSL 发行版 ($targetDistro)，正在验证其运行状态..." "INFO"
+                        $probe = Test-WslDistroReady -DistroName $targetDistro
+                        if (-not $probe.Ready) {
+                            $errBrief = (($probe.Output -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 }) | Select-Object -First 2) -join " | "
+                            Write-Log "WSL 发行版 ($targetDistro) 已存在，但当前无法启动（诊断信息: $errBrief）。" "ERROR"
+                            Write-Log "请先确认已重启电脑使虚拟化生效，或打开 $targetDistro 完成首次初始化后再运行 start.bat。" "WARN"
+                            return
+                        }
+                        Write-Log "WSL2 发行版 ($targetDistro) 运行正常（尚未安装或启动 Linux Docker Engine）。" "OK"
                     }
                     if (-not (Confirm-Action "确认在 WSL2 ($targetDistro) 内通过阿里云国内源安装 Linux Docker Engine？")) { return }
                     Write-Log "正在 WSL2 ($targetDistro) 内通过阿里云镜像安装 Docker CE + Compose v2..." "INFO"
-                    $wslDockerScript = 'set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update -y && apt-get install -y ca-certificates curl gnupg; install -m 0755 -d /etc/apt/keyrings; curl -fsSL https://mirrors.aliyun.com/docker-ce/linux/ubuntu/gpg | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg; chmod a+r /etc/apt/keyrings/docker.gpg; echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://mirrors.aliyun.com/docker-ce/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list; apt-get update -y && apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin; service docker start'
+                    $wslDockerScript = @'
+set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y ca-certificates curl gnupg
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://mirrors.aliyun.com/docker-ce/linux/ubuntu/gpg | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
+chmod a+r /etc/apt/keyrings/docker.gpg
+. /etc/os-release
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://mirrors.aliyun.com/docker-ce/linux/ubuntu ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
+apt-get update -y
+apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+systemctl enable --now docker 2>/dev/null || service docker start
+docker --version
+'@
+                    $wslDockerB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes(($wslDockerScript -replace "`r`n", "`n")))
                     $prevEap = $ErrorActionPreference
                     $ErrorActionPreference = "Continue"
-                    & wsl.exe -d $targetDistro -u root -- bash -c $wslDockerScript
+                    & wsl.exe -d $targetDistro -u root -- bash -c "echo '$wslDockerB64' | base64 -d | bash"
                     $dkExit = $LASTEXITCODE
                     $ErrorActionPreference = $prevEap
                     if ($dkExit -ne 0) {
@@ -1004,7 +1349,7 @@ function Invoke-EnvCheckAndDeploy {
                     }
                     $ctx = Resolve-DockerContext
                     if (-not $ctx.Mode) {
-                        Write-Log "WSL2 Docker 安装后未能启动，请检查 Docker 服务状态后重试。" "ERROR"
+                        Write-Log "WSL2 Docker 安装后未能启动，请检查 Docker 服务状态（wsl -d $targetDistro -u root -- systemctl status docker）后重试。" "ERROR"
                         return
                     }
                     Write-Log "WSL2 ($($ctx.WslDistro)) Docker Engine 安装并启动成功！" "OK"
@@ -1045,7 +1390,47 @@ function Invoke-EnvCheckAndDeploy {
         $gpuInfo = (nvidia-smi.exe --query-gpu=name,memory.total --format=csv,noheader 2>$null).Trim()
         Write-Log "检测到 NVIDIA 显卡: $gpuInfo" "OK"
         if ($ctx.UseCpuMode -and $ctx.Mode -eq "wsl") {
-            Write-Log "WSL2 ($($ctx.WslDistro)) 尚未安装 nvidia-ctk，本次自动回退 CPU 模式 (docker-compose.cpu.yml)" "WARN"
+            if ($CheckOnlyMode) {
+                Write-Log "WSL2 ($($ctx.WslDistro)) 尚未安装 NVIDIA Container Toolkit (nvidia-ctk)，一键部署时可自动安装以开启 GPU 加速" "WARN"
+            } elseif (Confirm-Action "检测到 NVIDIA 显卡，但 WSL2 ($($ctx.WslDistro)) 尚未安装 NVIDIA Container Toolkit (nvidia-ctk)，确认自动安装并开启 Docker GPU 直通？") {
+                Write-Log "正在 WSL2 ($($ctx.WslDistro)) 内安装 NVIDIA Container Toolkit 并配置 Docker GPU 运行时..." "INFO"
+                $ctkScript = @'
+set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y curl gnupg ca-certificates
+install -m 0755 -d /usr/share/keyrings
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+  | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+  > /etc/apt/sources.list.d/nvidia-container-toolkit.list
+apt-get update -y
+apt-get install -y nvidia-container-toolkit
+nvidia-ctk runtime configure --runtime=docker
+systemctl restart docker 2>/dev/null || service docker restart
+sleep 2
+nvidia-ctk --version
+docker info --format "Runtimes={{.Runtimes}}"
+'@
+                $ctkB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes(($ctkScript -replace "`r`n", "`n")))
+                $prevEap = $ErrorActionPreference
+                $ErrorActionPreference = "Continue"
+                & wsl.exe -d $ctx.WslDistro -u root -- bash -c "echo '$ctkB64' | base64 -d | bash"
+                $ctkExit = $LASTEXITCODE
+                $ErrorActionPreference = $prevEap
+                if ($ctkExit -eq 0) {
+                    $ctx = Resolve-DockerContext
+                    if (-not $ctx.UseCpuMode) {
+                        Write-Log "WSL2 ($($ctx.WslDistro)) NVIDIA GPU 直通配置成功！将使用 NVIDIA GPU 加速模式" "OK"
+                    } else {
+                        Write-Log "nvidia-ctk 已安装但 GPU 探测仍未生效，本次回退 CPU 模式 (docker-compose.cpu.yml)" "WARN"
+                    }
+                } else {
+                    Write-Log "NVIDIA Container Toolkit 安装失败 (ExitCode=$ctkExit)，本次自动回退 CPU 模式 (docker-compose.cpu.yml)" "WARN"
+                }
+            } else {
+                Write-Log "已跳过 nvidia-ctk 安装，本次自动回退 CPU 模式 (docker-compose.cpu.yml)" "WARN"
+            }
         } else {
             Write-Log "GPU 直通就绪，将使用 NVIDIA GPU 加速模式" "OK"
         }
@@ -1297,6 +1682,10 @@ function Invoke-EnvCheckAndDeploy {
     }
 
     # [8/9] 构建并启动容器
+    $finalAuthMode = Get-EnvValue -EnvPath $EnvFile -Key "AUTH_MODE" -Default "local"
+    if ($finalAuthMode -eq "gateway") {
+        Ensure-LanGatewayAccess -Ctx $ctx
+    }
     Write-Log "[8/9] 构建并启动 4 核心服务容器..." "STEP"
     $prefix = Get-ComposePrefix -Ctx $ctx
     Write-Log "运行模式: $(if ($ctx.UseCpuMode) { 'CPU 兼容模式 (docker-compose.cpu.yml)' } else { 'NVIDIA GPU 加速模式' })" "INFO"
@@ -1401,8 +1790,13 @@ function Invoke-SwitchAuthMode {
     Set-EnvValue -EnvPath $envPath -Key "AUTH_MODE" -Value $targetMode
     Write-Log "已更新 .env: AUTH_MODE=$targetMode" "OK"
 
+    $ctx = Resolve-DockerContext
+    if ($targetMode -eq "gateway" -and $ctx.Mode) {
+        Ensure-LanGatewayAccess -Ctx $ctx
+    }
+
     if (Confirm-Action "是否立即重建并重启 kb-server 与 kb-agent 使新认证模式生效？") {
-        $ctx = Resolve-DockerContext
+        if (-not $ctx.Mode) { $ctx = Resolve-DockerContext }
         $prefix = Get-ComposePrefix -Ctx $ctx
         Invoke-DockerCommand -Ctx $ctx -Command "$prefix up -d --force-recreate kb-server kb-agent"
         $ok = Wait-ServicesHealthy -MaxWaitSec 120
